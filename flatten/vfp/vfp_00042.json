@@ -3,6 +3,27 @@
     "project_name": "ChainSecurity_MellowFinance_Multivault_Audit.pdf",
     "findings": [
         {
+            "id": 33,
+            "category": {
+                "1": [
+                    "CWE-20"
+                ],
+                "2": [
+                    "CWE-672"
+                ]
+            },
+            "title": "Insufficient Limitations for Strategies",
+            "description": "The protocol assumes external protocols only limit maximum deposits, which is insufficient in practice (the ERC-4626 adapter itself violates it). Withdrawal upper bounds (ERC-4626 maxWithdraw) are not respected, so rebalancing and withdrawals can revert and be DoSed; deposit lower bounds (minimum deposits, e.g. Stader) are not handled, which could DoS deposits and rebalancing; withdrawal lower bounds and pausing functionality likewise can DoS the multivault architecture and make related ERC-4626 getter functions incorrect. The root cause is modeling external protocol constraints as a single max-deposit cap. The fix restricts the supported protocol types and adds pause support.\n",
+            "severity": "Medium",
+            "location": [
+                "ERC4626Adapter::maxDeposit",
+                "Vault::requestWithdrawal"
+            ],
+            "files": [
+                "simple-lrt/src/adapters/ERC4626Adapter.sol"
+            ]
+        },
+        {
             "id": 2,
             "category": {
                 "1": [
@@ -18,6 +39,27 @@
             "location": [
                 "ERC4626Adapter::isPaused",
                 "Vault::withdraw"
+            ],
+            "files": [
+                "simple-lrt/src/adapters/ERC4626Adapter.sol"
+            ]
+        },
+        {
+            "id": 4,
+            "category": {
+                "1": [
+                    "CWE-682"
+                ],
+                "2": [
+                    "CWE-1339"
+                ]
+            },
+            "title": "Improper ERC-4626 Valuation",
+            "description": "The previewRedeem function is used to determine share price, which considers on-chain conditions such as low liquidity and may quote a lower price for shares. While this aligns with ERC-4626's allowance for slippage, the protocol relies on convertToAssets and convertToShares for valuation, which should reflect the current exchange rate without manipulation. The issue arises because the protocol does not restrict tokens to those where previewRedeem cannot be manipulated. Although Mellow Finance accepts the risk by only using non-manipulable tokens, the design deviates from best practices. The root cause is the use of preview functions for valuation instead of more stable conversion methods. The impact is potential loss of value for depositors due to unfavorable exchange rates during redemption, especially in low-liquidity scenarios.\n",
+            "severity": "Low",
+            "location": [
+                "ERC4626Adapter::previewRedeem",
+                "Vault::convertToAssets"
             ],
             "files": [
                 "simple-lrt/src/adapters/ERC4626Adapter.sol"
@@ -50,27 +92,6 @@
             ]
         },
         {
-            "id": 4,
-            "category": {
-                "1": [
-                    "CWE-682"
-                ],
-                "2": [
-                    "CWE-1339"
-                ]
-            },
-            "title": "Improper ERC-4626 Valuation",
-            "description": "The previewRedeem function is used to determine share price, which considers on-chain conditions such as low liquidity and may quote a lower price for shares. While this aligns with ERC-4626's allowance for slippage, the protocol relies on convertToAssets and convertToShares for valuation, which should reflect the current exchange rate without manipulation. The issue arises because the protocol does not restrict tokens to those where previewRedeem cannot be manipulated. Although Mellow Finance accepts the risk by only using non-manipulable tokens, the design deviates from best practices. The root cause is the use of preview functions for valuation instead of more stable conversion methods. The impact is potential loss of value for depositors due to unfavorable exchange rates during redemption, especially in low-liquidity scenarios.\n",
-            "severity": "Low",
-            "location": [
-                "ERC4626Adapter::previewRedeem",
-                "Vault::convertToAssets"
-            ],
-            "files": [
-                "simple-lrt/src/adapters/ERC4626Adapter.sol"
-            ]
-        },
-        {
             "id": 13,
             "category": {
                 "1": [
@@ -91,6 +112,26 @@
             "severity": "Low",
             "location": [
                 "ERC4626Adapter"
+            ],
+            "files": [
+                "simple-lrt/src/adapters/ERC4626Adapter.sol"
+            ]
+        },
+        {
+            "id": 27,
+            "category": {
+                "1": [
+                    "CWE-682"
+                ],
+                "2": [
+                    "CWE-670"
+                ]
+            },
+            "title": "Incorrect Valuation of ERC-4626",
+            "description": "The ERC4626Adapter computes its valuation via ERC4626.maxWithdraw(), which returns the amount currently withdrawable rather than the value held by the vault. If the ERC-4626 is paused, the valuation returns 0, significantly undervaluing the position, which may enable low-value buy-ins. Additionally, the argument passed to maxWithdraw() is incorrect: the token is passed instead of the vault, so the oracle is always incorrect. The root cause is using a liquidity-limited getter with wrong arguments for balance estimation; the fix queries stakedAt(), which simulates redeeming all owned shares via previewRedeem().\n",
+            "severity": "High",
+            "location": [
+                "ERC4626Adapter::maxWithdraw"
             ],
             "files": [
                 "simple-lrt/src/adapters/ERC4626Adapter.sol"

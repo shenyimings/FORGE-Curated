@@ -3,30 +3,30 @@
     "project_name": "cantina_steakhouse_nov2025.pdf",
     "findings": [
         {
-            "id": 21,
+            "id": 3,
             "category": {
                 "1": [
-                    "CWE-707"
+                    "CWE-284"
                 ],
                 "2": [
-                    "CWE-20"
+                    "CWE-285"
                 ],
                 "3": [
-                    "CWE-1288"
+                    "CWE-862"
                 ]
             },
-            "title": "Factory mapping can be overwritten",
-            "description": "The BoxAdapterFactory allows overwriting the boxAdapter mapping for existing vault-box pairs. While this does not affect on-chain authorization (governance uses vault.addAdapter), it can mislead off-chain tooling that relies on the factory as a source of truth. The root cause is lack of overwrite protection. The impact is informational inconsistency, potentially causing operational confusion or errors in external systems.\n",
-            "severity": "Informational",
+            "title": "CREATE2 salt front-running blocks governance deployments",
+            "description": "The BoxFactory.createBox function allows permissionless CREATE2 deployments using a user-supplied salt. If governance announces a future deployment with a known salt, an attacker can front-run it by calling createBox first with the same salt and parameters. Since CREATE2 enforces salt uniqueness, the governance transaction will revert, causing a denial of service. The attacker gains no control over the Box but can force governance to re-propose with a new salt. The root cause is the lack of salt derivation or access control to prevent unauthorized pre-deployment. The impact is a cheap DoS vector against governance operations, increasing operational friction and cost.\n",
+            "severity": "Low",
             "location": [
-                "BoxAdapterFactory.sol#L18-L25"
+                "BoxFactory.sol#L29"
             ],
             "files": [
-                "box/src/factories/BoxAdapterFactory.sol"
+                "box/src/factories/BoxFactory.sol"
             ]
         }
     ],
     "affected_files": {
-        "BoxAdapterFactory.sol": "// SPDX-License-Identifier: GPL-2.0-or-later\n// Copyright (c) 2025 Morpho Association, Steakhouse Financial\npragma solidity 0.8.28;\n\nimport {BoxAdapter} from \"./../BoxAdapter.sol\";\nimport {IBox} from \"./../interfaces/IBox.sol\";\nimport {IBoxAdapter} from \"./../interfaces/IBoxAdapter.sol\";\nimport {IBoxAdapterFactory} from \"./../interfaces/IBoxAdapterFactory.sol\";\n\ncontract BoxAdapterFactory is IBoxAdapterFactory {\n    /* STORAGE */\n\n    mapping(address parentVault => mapping(IBox box => IBoxAdapter)) public boxAdapter;\n    mapping(address account => bool) public isBoxAdapter;\n\n    /* FUNCTIONS */\n\n    /// @dev Returns the address of the deployed BoxAdapter.\n    function createBoxAdapter(address parentVault, IBox box) external returns (IBoxAdapter) {\n        BoxAdapter _boxAdapter = new BoxAdapter(parentVault, box);\n        boxAdapter[parentVault][box] = _boxAdapter;\n        isBoxAdapter[address(_boxAdapter)] = true;\n        emit CreateBoxAdapter(parentVault, address(box), _boxAdapter);\n        return _boxAdapter;\n    }\n}\n"
+        "BoxFactory.sol": "// SPDX-License-Identifier: UNLICENSED\n// Copyright (c) 2025 Steakhouse Financial\npragma solidity 0.8.28;\n\nimport {IERC20} from \"@openzeppelin/contracts/token/ERC20/IERC20.sol\";\nimport {Box} from \"./../Box.sol\";\nimport {IBox} from \"./../interfaces/IBox.sol\";\nimport {IBoxFactory} from \"./../interfaces/IBoxFactory.sol\";\n\ncontract BoxFactory is IBoxFactory {\n    /* STORAGE */\n    mapping(address => bool) public isBox;\n\n    /* FUNCTIONS */\n\n    /// @dev Returns the address of the deployed Box\n    function createBox(\n        IERC20 _asset,\n        address _owner,\n        address _curator,\n        string memory _name,\n        string memory _symbol,\n        uint256 _maxSlippage,\n        uint256 _slippageEpochDuration,\n        uint256 _shutdownSlippageDuration,\n        uint256 _shutdownWarmup,\n        bytes32 salt\n    ) external returns (IBox) {\n        IBox _box = new Box{salt: salt}(\n            address(_asset),\n            _owner,\n            _curator,\n            _name,\n            _symbol,\n            _maxSlippage,\n            _slippageEpochDuration,\n            _shutdownSlippageDuration,\n            _shutdownWarmup\n        );\n\n        isBox[address(_box)] = true;\n\n        emit BoxCreated(\n            _box,\n            _asset,\n            _owner,\n            _curator,\n            _name,\n            _symbol,\n            _maxSlippage,\n            _slippageEpochDuration,\n            _shutdownSlippageDuration,\n            _shutdownWarmup\n        );\n\n        return _box;\n    }\n}\n"
     }
 }
