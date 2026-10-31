@@ -3,7 +3,27 @@
     "project_name": "cantina_centrifuge_aug2025.pdf",
     "findings": [
         {
-            "id": 4,
+            "id": 2,
+            "category": {
+                "1": [
+                    "CWE-707"
+                ],
+                "2": [
+                    "CWE-20"
+                ]
+            },
+            "title": "refund address not always checked to be non zero",
+            "description": "Several functions perform a check to ensure that subsidy[poolId].refund is not the zero address, but the _send() function omits this validation. The cause is an inconsistent application of input validation across related functions. If _send() is called with a zero refund address, it could lead to failed transfers or silent failures depending on the downstream logic. An attacker with control over the subsidy state could potentially set a zero address through a different code path or exploit a race condition, leading to loss of subsidy funds or denial of service for refund operations.\n",
+            "severity": "Low",
+            "location": [
+                "_send"
+            ],
+            "files": [
+                "protocol-v3/src/common/interfaces/IGateway.sol"
+            ]
+        },
+        {
+            "id": 3,
             "category": {
                 "1": [
                     "CWE-707"
@@ -12,44 +32,22 @@
                     "CWE-20"
                 ],
                 "3": [
-                    "CWE-1289"
+                    "CWE-1287"
                 ]
             },
-            "title": "poolId shouldn't be 0",
-            "description": "The poolId value should not be zero because 0 is a special identifier used for GLOBAL_POT. Functions such as guardian::createPool(), hub::createPool(), and hubRegistry.registerPool() do not explicitly validate that poolId != 0, relying instead on indirect checks. The root cause is the lack of an explicit guard. Although the risk is limited due to authorization controls, a misconfiguration or malicious admin could set poolId to 0, leading to confusion in routing logic or unintended interactions with the global subsidy pot. This could result in incorrect fund allocation or state corruption.\n",
+            "title": "refund address and rely()",
+            "description": "The _requestPoolFunding() function can retrieve funds from any contract that relies on the Gateway contract, which introduces a risk if the refund address is set to such a contract. This occurs because the function does not validate whether the refund address is a system contract that should not be drained. The risk is partially mitigated by the fact that setRefundAddress() is authorized and that key contracts like MultiAdapter and MessageProcessor do not inherit Recoverable. However, if refund == address(this), subsidy[GLOBAL_POT].value could be set to zero, though this is currently prevented because Gateway does not rely on itself. This finding appears to be cut off mid-explanation.\n",
             "severity": "Low",
             "location": [
-                "guardian::createPool",
-                "hub::createPool",
-                "hubRegistry::registerPool"
+                "Gateway::_requestPoolFunding",
+                "Gateway::setRefundAddress"
             ],
             "files": [
-                "protocol-v3/src/common/Guardian.sol"
-            ]
-        },
-        {
-            "id": 14,
-            "category": {
-                "1": [
-                    "CWE-710"
-                ],
-                "2": [
-                    "CWE-1076"
-                ]
-            },
-            "title": "Different patterns for file()",
-            "description": "The file() function is used with inconsistent parameter ordering across adapters: wireWormholeAdapter uses (centrifugeId, wormholeId), while wireAxelarAdapter uses both (axelarId, centrifugeId) and (centrifugeId, axelarId). The cause is lack of standardization. This increases the risk of integration errors and developer confusion. Having multiple patterns requires more function overloads and increases code complexity. Standardizing on one pattern (e.g., always placing centrifugeId first) would simplify the interface and reduce error surface.\n",
-            "severity": "Informational",
-            "location": [
-                "wireWormholeAdapter::file",
-                "wireAxelarAdapter::file"
-            ],
-            "files": [
-                "protocol-v3/src/common/Guardian.sol"
+                "protocol-v3/src/common/interfaces/IGateway.sol"
             ]
         }
     ],
     "affected_files": {
-        "Guardian.sol": "// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.28;\n\nimport {PoolId} from \"./types/PoolId.sol\";\nimport {AssetId} from \"./types/AssetId.sol\";\nimport {IRoot} from \"./interfaces/IRoot.sol\";\nimport {IAdapter} from \"./interfaces/IAdapter.sol\";\nimport {IGuardian, ISafe} from \"./interfaces/IGuardian.sol\";\nimport {IRootMessageSender} from \"./interfaces/IGatewaySenders.sol\";\nimport {IHubGuardianActions} from \"./interfaces/IGuardianActions.sol\";\nimport {IMultiAdapter} from \"./interfaces/adapters/IMultiAdapter.sol\";\nimport {IAxelarAdapter} from \"./interfaces/adapters/IAxelarAdapter.sol\";\nimport {IWormholeAdapter} from \"./interfaces/adapters/IWormholeAdapter.sol\";\n\nimport {CastLib} from \"../misc/libraries/CastLib.sol\";\n\ncontract Guardian is IGuardian {\n    using CastLib for address;\n\n    IRoot public immutable root;\n\n    ISafe public safe;\n    IMultiAdapter public multiAdapter;\n    IHubGuardianActions public hub;\n    IRootMessageSender public sender;\n\n    constructor(ISafe safe_, IMultiAdapter multiAdapter_, IRoot root_, IRootMessageSender messageDispatcher_) {\n        root = root_;\n        multiAdapter = multiAdapter_;\n        safe = safe_;\n        sender = messageDispatcher_;\n    }\n\n    modifier onlySafe() {\n        require(msg.sender == address(safe), NotTheAuthorizedSafe());\n        _;\n    }\n\n    modifier onlySafeOrOwner() {\n        require(msg.sender == address(safe) || _isSafeOwner(msg.sender), NotTheAuthorizedSafeOrItsOwner());\n        _;\n    }\n\n    //----------------------------------------------------------------------------------------------\n    // Administration\n    //----------------------------------------------------------------------------------------------\n\n    /// @inheritdoc IGuardian\n    function file(bytes32 what, address data) external onlySafe {\n        if (what == \"safe\") safe = ISafe(data);\n        else if (what == \"sender\") sender = IRootMessageSender(data);\n        else if (what == \"hub\") hub = IHubGuardianActions(data);\n        else if (what == \"multiAdapter\") multiAdapter = IMultiAdapter(data);\n        else revert FileUnrecognizedParam();\n\n        emit File(what, data);\n    }\n\n    //----------------------------------------------------------------------------------------------\n    // Admin actions\n    //----------------------------------------------------------------------------------------------\n\n    /// @inheritdoc IGuardian\n    function createPool(PoolId poolId, address admin, AssetId currency) external onlySafe {\n        return hub.createPool(poolId, admin, currency);\n    }\n\n    /// @inheritdoc IGuardian\n    function pause() external onlySafeOrOwner {\n        root.pause();\n    }\n\n    /// @inheritdoc IGuardian\n    function unpause() external onlySafe {\n        root.unpause();\n    }\n\n    /// @inheritdoc IGuardian\n    function scheduleRely(address target) external onlySafe {\n        root.scheduleRely(target);\n    }\n\n    /// @inheritdoc IGuardian\n    function cancelRely(address target) external onlySafe {\n        root.cancelRely(target);\n    }\n\n    /// @inheritdoc IGuardian\n    function scheduleUpgrade(uint16 centrifugeId, address target) external onlySafe {\n        sender.sendScheduleUpgrade(centrifugeId, target.toBytes32());\n    }\n\n    /// @inheritdoc IGuardian\n    function cancelUpgrade(uint16 centrifugeId, address target) external onlySafe {\n        sender.sendCancelUpgrade(centrifugeId, target.toBytes32());\n    }\n\n    /// @inheritdoc IGuardian\n    function recoverTokens(\n        uint16 centrifugeId,\n        address target,\n        address token,\n        uint256 tokenId,\n        address to,\n        uint256 amount\n    ) external onlySafe {\n        sender.sendRecoverTokens(centrifugeId, target.toBytes32(), token.toBytes32(), tokenId, to.toBytes32(), amount);\n    }\n\n    /// @inheritdoc IGuardian\n    function initiateRecovery(uint16 centrifugeId, IAdapter adapter, bytes32 hash) external onlySafe {\n        multiAdapter.initiateRecovery(centrifugeId, adapter, hash);\n    }\n\n    /// @inheritdoc IGuardian\n    function disputeRecovery(uint16 centrifugeId, IAdapter adapter, bytes32 hash) external onlySafe {\n        multiAdapter.disputeRecovery(centrifugeId, adapter, hash);\n    }\n\n    /// @inheritdoc IGuardian\n    function wireAdapters(uint16 centrifugeId, IAdapter[] calldata adapters) external onlySafe {\n        multiAdapter.file(\"adapters\", centrifugeId, adapters);\n    }\n\n    /// @inheritdoc IGuardian\n    function wireWormholeAdapter(IWormholeAdapter localAdapter, uint16 centrifugeId, uint16 wormholeId, address adapter)\n        external\n        onlySafe\n    {\n        localAdapter.file(\"sources\", centrifugeId, wormholeId, adapter);\n        localAdapter.file(\"destinations\", centrifugeId, wormholeId, adapter);\n    }\n\n    /// @inheritdoc IGuardian\n    function wireAxelarAdapter(\n        IAxelarAdapter localAdapter,\n        uint16 centrifugeId,\n        string calldata axelarId,\n        string calldata adapter\n    ) external onlySafe {\n        localAdapter.file(\"sources\", axelarId, centrifugeId, adapter);\n        localAdapter.file(\"destinations\", centrifugeId, axelarId, adapter);\n    }\n\n    //----------------------------------------------------------------------------------------------\n    // Helpers\n    //----------------------------------------------------------------------------------------------\n\n    function _isSafeOwner(address addr) internal view returns (bool) {\n        try safe.isOwner(addr) returns (bool isOwner) {\n            return isOwner;\n        } catch {\n            return false;\n        }\n    }\n}\n"
+        "IGateway.sol": "// SPDX-License-Identifier: GPL-2.0-or-later\npragma solidity >=0.5.0;\n\nimport {IMessageSender} from \"./IMessageSender.sol\";\nimport {IMessageHandler} from \"./IMessageHandler.sol\";\n\nimport {IRecoverable} from \"../../misc/interfaces/IRecoverable.sol\";\n\nimport {PoolId} from \"../types/PoolId.sol\";\n\n/// @notice Interface for dispatch-only gateway\ninterface IGateway is IMessageHandler, IMessageSender, IRecoverable {\n    struct Funds {\n        /// @notice Funds associated to pay for sending messages\n        /// @dev    Overflows with type(uint64).max / 10**18 = 7.923 × 10^10 ETH\n        uint96 value;\n        /// @notice Address where to refund the remaining gas\n        IRecoverable refund;\n    }\n\n    struct Underpaid {\n        uint128 counter;\n        uint128 gasLimit;\n    }\n\n    event File(bytes32 indexed what, address addr);\n\n    event PrepareMessage(uint16 indexed centrifugeId, PoolId poolId, bytes message);\n    event UnderpaidBatch(uint16 indexed centrifugeId, bytes batch);\n    event RepayBatch(uint16 indexed centrifugeId, bytes batch);\n    event ExecuteMessage(uint16 indexed centrifugeId, bytes message);\n    event FailMessage(uint16 indexed centrifugeId, bytes message, bytes error);\n\n    event SetRefundAddress(PoolId poolId, IRecoverable refund);\n    event SubsidizePool(PoolId indexed poolId, address indexed sender, uint256 amount);\n\n    /// @notice Dispatched when the `what` parameter of `file()` is not supported by the implementation.\n    error FileUnrecognizedParam();\n\n    /// @notice Dispatched when the batch is ended without starting it.\n    error NoBatched();\n\n    /// @notice Dispatched when the gateway is paused.\n    error Paused();\n\n    /// @notice Dispatched when a the gateway tries to send an empty message.\n    error EmptyMessage();\n\n    /// @notice Dispatched when a the gateway has not enough fuel to send a message.\n    /// Only dispatched in PayTransaction method\n    error NotEnoughTransactionGas();\n\n    /// @notice Dispatched when a message that has not failed is retried.\n    error NotFailedMessage();\n\n    /// @notice Dispatched when a batch that has not been underpaid is repaid.\n    error NotUnderpaidBatch();\n\n    /// @notice Dispatched when a batch is repaid with insufficient funds.\n    error InsufficientFundsForRepayment();\n\n    /// @notice Dispatched when a message is added to a batch that causes it to exceed the max batch size.\n    error ExceedsBatchGasLimit();\n\n    /// @notice Dispatched when a refund address is not set.\n    error RefundAddressNotSet();\n\n    /// @notice Used to update an address ( state variable ) on very rare occasions.\n    /// @dev    Currently used to update addresses of contract instances.\n    /// @param  what The name of the variable to be updated.\n    /// @param  data New address.\n    function file(bytes32 what, address data) external;\n\n    /// @notice Repay an underpaid batch. Send unused funds to subsidy pot of the pool.\n    function repay(uint16 centrifugeId, bytes memory batch) external payable;\n\n    /// @notice Retry a failed message.\n    function retry(uint16 centrifugeId, bytes memory message) external;\n\n    /// @notice Set an extra gas to the gas limit of the message\n    function setExtraGasLimit(uint128 gas) external;\n\n    /// @notice Set the refund address for message associated to a poolId\n    function setRefundAddress(PoolId poolId, IRecoverable refund) external;\n\n    /// @notice Pay upfront to later be able to subsidize messages associated to a pool\n    function subsidizePool(PoolId poolId) external payable;\n\n    /// @notice Prepays for the TX cost for sending the messages through the adapters\n    ///         Currently being called from Vault Router and Hub.\n    ///         In order to prepay, the method MUST be called with `msg.value`.\n    ///         Called is assumed to have called IGateway.estimate before calling this.\n    function startTransactionPayment(address payer) external payable;\n\n    /// @notice Finalize the transaction payment mode, next payments will be subsidized (as default).\n    function endTransactionPayment() external;\n\n    /// @notice Add a message to the underpaid storage to be repay and send later.\n    /// @dev It only supports one message, not a batch\n    function addUnpaidMessage(uint16 centrifugeId, bytes memory message) external;\n\n    /// @notice Initialize batching message\n    function startBatching() external;\n\n    /// @notice Finalize batching messages and send the resulting batch message\n    function endBatching() external;\n\n    /// @notice Returns the current gateway batching level.\n    function isBatching() external view returns (bool);\n}\n"
     }
 }
