@@ -1,33 +1,52 @@
 {
     "vfp_id": "vfp_00258",
-    "project_name": "2025-05-caplabs-coveredagentprotocol-securityreview.pdf",
+    "project_name": "Jovay Rollup Contracts Audit.md",
     "findings": [
         {
-            "id": 23,
+            "id": 24,
             "category": {
                 "1": [
-                    "CWE-703"
+                    "CWE-710"
                 ],
                 "2": [
-                    "CWE-755"
+                    "CWE-1164"
                 ],
                 "3": [
-                    "CWE-248"
+                    "CWE-561"
                 ]
             },
-            "title": "ZapOFTComposer._lzCompose may fail with USDT",
-            "description": "The _lzCompose function uses the standard approve method for ERC20 tokens without handling the special case of tokens like USDT that do not allow changing a non-zero approval to another non-zero value. The root cause is the failure to use SafeERC20's forceApprove function, despite importing the library. This can cause transactions to fail when users attempt to create zaps with multiple USDT inputs, as the approve call will revert if an existing non-zero allowance is present. The impact is a denial of service for users trying to interact with USDT in zap operations, reducing the usability and reliability of the protocol for one of the most widely used stablecoins, despite a safe alternative being available in the codebase.\n",
-            "severity": "Informational",
+            "title": "‘TRANSFER_ROLE’ Role Declared but Never Used",
+            "description": "The `TRANSFER_ROLE` constant is defined in `ERC20Token.sol` but is never assigned or checked in any function within the contract. This creates unnecessary code bloat and confusion about the intended access control model. The root cause is incomplete or outdated role management logic. An attacker cannot exploit this directly, but it may indicate a design inconsistency or a missing feature. Future developers might assume the role is functional and attempt to use it, leading to unexpected behavior. The impact is low, primarily affecting code clarity and maintainability.\n",
+            "severity": "Low",
             "location": [
-                "contracts/zap/ZapOFTComposer.sol#L39-L55",
-                "ZapOFTComposer.sol::_lzCompose"
+                "ERC20Token.sol#20"
             ],
             "files": [
-                "cap-contracts/contracts/zap/ZapOFTComposer.sol"
+                "jovay-contracts/rollup_contracts/contracts/common/ERC20Token.sol"
+            ]
+        },
+        {
+            "id": 9,
+            "category": {
+                "1": [
+                    "CWE-710"
+                ],
+                "2": [
+                    "CWE-1076"
+                ]
+            },
+            "title": "Redundant `ADMIN_ROLE` Definition Instead of Using `DEFAULT_ADMIN_ROLE`",
+            "description": "The `ERC20Token` contract defines a custom `ADMIN_ROLE` and assigns it as the admin of all other roles, instead of using OpenZeppelin's built-in `DEFAULT_ADMIN_ROLE`. This creates redundancy and potential confusion in access control management.\n\nThe root cause is unnecessary customization of a standard pattern. OpenZeppelin's `AccessControl` defaults to `DEFAULT_ADMIN_ROLE` as the admin of new roles, so failing to assign it can result in roles being unmanageable.\n\nWhile not directly exploitable, this design increases the risk of privilege escalation or loss of control if new roles are added and `DEFAULT_ADMIN_ROLE` remains unassigned. It also consumes more gas due to extra role definitions.\n\nThe impact is increased maintenance complexity, higher risk of administrative errors, and suboptimal gas usage. It does not pose an immediate security threat but reduces code clarity and safety.\n",
+            "severity": "Low",
+            "location": [
+                "ERC20Token.sol::ADMIN_ROLE#34-38"
+            ],
+            "files": [
+                "jovay-contracts/rollup_contracts/contracts/common/ERC20Token.sol"
             ]
         }
     ],
     "affected_files": {
-        "ZapOFTComposer.sol": "// SPDX-License-Identifier: BUSL-1.1\npragma solidity ^0.8.22;\n\nimport { IZapRouter } from \"../interfaces/IZapRouter.sol\";\n\nimport { IZapOFTComposer } from \"../interfaces/IZapOFTComposer.sol\";\nimport { SafeOFTLzComposer } from \"./SafeOFTLzComposer.sol\";\nimport { IOAppCore } from \"@layerzerolabs/oapp-evm/contracts/oapp/interfaces/IOAppCore.sol\";\nimport { IOFT } from \"@layerzerolabs/oft-evm/contracts/interfaces/IOFT.sol\";\nimport { OFTComposeMsgCodec } from \"@layerzerolabs/oft-evm/contracts/libs/OFTComposeMsgCodec.sol\";\nimport { IERC20 } from \"@openzeppelin/contracts/token/ERC20/IERC20.sol\";\nimport { SafeERC20 } from \"@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol\";\n\n/// @title ZapOFTComposer\n/// @author @capLabs\n/// @notice Compose an OFT with Zap capabilities\n/// @dev This contract is used to compose an OFT message with Zap capabilities.\n///      It handles ERC20 approvals, zap execution, and refunds the remaining tokens to the zap recipient.\n///      Expects the funds to be sent to the ZapOFTComposer contract before the message is composed.\ncontract ZapOFTComposer is SafeOFTLzComposer {\n    using SafeERC20 for IERC20;\n\n    /// @notice Store ZapRouter addresses.\n    address public immutable zapRouter;\n    address public immutable zapTokenManager;\n\n    /// @notice Constructs the contract.\n    /// @dev Initializes the contract.\n    /// @param _oApp The address of the OApp that is sending the composed message.\n    /// @param _zapRouter The address of the ZapRouter to use for Zap capabilities.\n    constructor(address _endpoint, address _oApp, address _zapRouter, address _zapTokenManager)\n        SafeOFTLzComposer(_oApp, _endpoint)\n    {\n        zapRouter = _zapRouter;\n        zapTokenManager = _zapTokenManager;\n    }\n\n    /// @notice Handles incoming composed messages from LayerZero OFTs and executes the zap order it represents.\n    function _lzCompose(address, /*_oApp*/ bytes32, /*_guid*/ bytes calldata _message, address, bytes calldata)\n        internal\n        override\n    {\n        // Decode the payload to get the message\n        bytes memory payload = OFTComposeMsgCodec.composeMsg(_message);\n        IZapOFTComposer.ZapMessage memory zapMessage = abi.decode(payload, (IZapOFTComposer.ZapMessage));\n\n        // approve all inputs to the zapTokenManager\n        IZapRouter.Input[] memory inputs = zapMessage.order.inputs;\n        uint256 inputLength = inputs.length;\n        for (uint256 i = 0; i < inputLength; i++) {\n            IZapRouter.Input memory input = inputs[i];\n            if (input.amount > 0) {\n                IERC20(input.token).approve(zapTokenManager, input.amount);\n            }\n        }\n\n        // execute the zap order\n        IZapRouter(zapRouter).executeOrder(zapMessage.order, zapMessage.route);\n    }\n}\n"
+        "ERC20Token.sol": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n\nimport \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20BurnableUpgradeable.sol\";\nimport \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20CappedUpgradeable.sol\";\nimport \"@openzeppelin/contracts-upgradeable/access/AccessControlEnumerableUpgradeable.sol\";\n\nimport \"./interfaces/IERC20Token.sol\";\n\n/**\n* @title Asset Token Contract\n* @notice Asset token contract, used to manage assets\n* @dev inherit ERC20BurnableUpgradeable, ERC20CappedUpgradeable, AccessControlEnumerableUpgradeable\n */\ncontract ERC20Token is AccessControlEnumerableUpgradeable, ERC20BurnableUpgradeable, ERC20CappedUpgradeable, IERC20Token {\n    //roles\n    bytes32 public constant ADMIN_ROLE = keccak256(abi.encodePacked(\"ADMIN_ROLE\"));\n    bytes32 public constant MINTER_ROLE = keccak256(abi.encodePacked(\"MINTER_ROLE\"));\n    bytes32 public constant BURNER_ROLE = keccak256(abi.encodePacked(\"BURNER_ROLE\"));\n    bytes32 public constant TRANSFER_ROLE = keccak256(abi.encodePacked(\"TRANSFER_ROLE\"));\n\n    constructor() {\n        _disableInitializers();\n    }\n\n    function initialize(string calldata name_, string calldata symbol_, uint256 cap_, address admin_) external initializer {\n        __Context_init_unchained();\n        __AccessControl_init_unchained();\n        __ERC20_init_unchained(name_, symbol_);\n        __AccessControlEnumerable_init_unchained();\n        __ERC20Burnable_init_unchained();\n        __ERC20Capped_init_unchained(cap_);\n\n        _setRoleAdmin(ADMIN_ROLE, ADMIN_ROLE);\n        _setRoleAdmin(MINTER_ROLE, ADMIN_ROLE);\n        _setRoleAdmin(BURNER_ROLE, ADMIN_ROLE);\n        _setRoleAdmin(TRANSFER_ROLE, ADMIN_ROLE);\n        _grantRole(ADMIN_ROLE, admin_);\n    }\n\n    function hasRole(bytes32 role, address account) public view virtual override(AccessControlUpgradeable, IAccessControlUpgradeable) returns (bool) {\n        return super.hasRole(role, account) || super.hasRole(getRoleAdmin(role), account);\n    }\n\n    /**\n     * @dev See {ERC20-_mint}.\n     */\n    function _mint(address account, uint256 amount) internal override (ERC20Upgradeable, ERC20CappedUpgradeable) {\n        super._mint(account, amount);\n    }\n\n    /**\n     * @dev require MINTER_ROLE=keccak256(abi.encodePacked(\"MINTER_ROLE\"))\n     */\n    function mint(address account, uint256 amount) external onlyRole(MINTER_ROLE) {\n        _mint(account, amount);\n    }\n\n    /**\n     * @dev require BURNER_ROLE=keccak256(abi.encodePacked(\"BURNER_ROLE\"))\n     */\n    function burn(uint256 amount) public override onlyRole(BURNER_ROLE) {\n        super.burn(amount);\n    }\n\n    /**\n     * @dev require BURNER_ROLE=keccak256(abi.encodePacked(\"BURNER_ROLE\"))\n     */\n    function burn(address account, uint256 amount) public override onlyRole(BURNER_ROLE) {\n        _burn(account, amount);\n    }\n\n    /**\n     * @dev require BURNER_ROLE=keccak256(abi.encodePacked(\"BURNER_ROLE\"))\n     */\n    function burnFrom(address account, uint256 amount) public override onlyRole(BURNER_ROLE) {\n        super.burnFrom(account, amount);\n    }\n}"
     }
 }
