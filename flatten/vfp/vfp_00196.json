@@ -1,29 +1,9 @@
 {
     "vfp_id": "vfp_00196",
-    "project_name": "Wrapped Staked TAO - Zellic Audit Report.pdf",
+    "project_name": "ZK Token, Capped Minter, and Merkle Distributor Audit.md",
     "findings": [
         {
-            "id": 1,
-            "category": {
-                "1": [
-                    "CWE-664"
-                ],
-                "2": [
-                    "CWE-372"
-                ]
-            },
-            "title": "Lack of minimum for staking",
-            "description": "1. **Description:** The stake function does not enforce a minimum staking amount when the pool is empty, despite Bittensor requiring a 500,000 RAO minimum and charging 50,000 RAO fees for staking and unstaking. As a result, the first staker must effectively stake 600,000 RAO to cover both the staking fee and reserve for the unstaking fee.\n2. **Cause:** Missing a conditional requirement in the stake function to enforce a higher minimum (600,000 RAO) when the current stake is zero.\n3. **Exploitation:** A user who stakes only the minimum 500,000 RAO would be unable to unstake until another user stakes, as the contract would lack sufficient balance to pay the 50,000 RAO unstaking fee.\n4. **Impact:** This could lead to user funds being temporarily locked, creating a poor user experience and potential loss of trust in the protocol.\n",
-            "severity": "Medium",
-            "location": [
-                "wstTAO.sol::stake#"
-            ],
-            "files": [
-                "wsttao/contracts/wstTAO.sol"
-            ]
-        },
-        {
-            "id": 2,
+            "id": 0,
             "category": {
                 "1": [
                     "CWE-664"
@@ -33,60 +13,261 @@
                 ],
                 "3": [
                     "CWE-909"
+                ],
+                "4": [
+                    "CWE-456"
                 ]
             },
-            "title": "Inconsistent staking fee",
-            "description": "1. **Description:** The first staking transaction incurs a higher fee (50,500 RAO) due to the need to cover the existential deposit (500 RAO) for the contract's coldkey on Bittensor, while subsequent stakes only require 50,000 RAO.\n2. **Cause:** The contract's coldkey does not have the minimum balance pre-deposited, so the first staker must pay the additional 500 RAO to activate the wallet.\n3. **Exploitation:** The first staker bears an unfair cost compared to later users, creating an inequitable fee structure.\n4. **Impact:** This leads to unfair treatment of early users and could discourage initial participation in the staking pool.\n",
+            "title": "The Domain of The Permit Functionality Is Not Initialized",
+            "description": "The `initialize` function in the `ZkTokenV1` contract does not call the initializer of the `ERC20PermitUpgradeable` base contract. This omission means that the EIP-712 signing domain used in the permit functionality will lack a human-readable name, which can negatively impact user experience when signing permit messages. The root cause is the missing call to the base contract's initializer. While this does not lead to a direct security exploit, it can cause confusion or failed transactions if users expect a named domain. The impact is limited to usability and clarity of the permit signature.\n",
             "severity": "Low",
-            "location": [],
+            "location": [
+                "ZkTokenV1.sol::initialize#42-50"
+            ],
             "files": [
-                "wsttao/contracts/wstTAO.sol"
+                "zk-governance/src/ZkTokenV1.sol"
+            ]
+        },
+        {
+            "id": 1,
+            "category": {
+                "1": [
+                    "CWE-682"
+                ]
+            },
+            "title": "Claim Cap Is Not Enforced on Merkle Distributor",
+            "description": "The `_claim` function in the `ZkMerkleDistributor` contract is intended to enforce a total claim cap, but instead checks only the individual claim amount rather than the cumulative total claimed. This discrepancy means that the contract may allow more tokens to be claimed than intended if the total cap is not properly tracked. The root cause is incorrect logic in the cap validation check. An attacker could potentially exploit this by making multiple claims if the total cap is not enforced, leading to an oversupply of distributed tokens. The impact is a potential deviation from the intended token distribution plan.\n",
+            "severity": "Low",
+            "location": [
+                "ZkMerkleDistributor.sol::_claim#276"
+            ],
+            "files": [
+                "zk-governance/src/ZkMerkleDistributor.sol"
+            ]
+        },
+        {
+            "id": 2,
+            "category": {
+                "1": [
+                    "CWE-691"
+                ],
+                "2": [
+                    "CWE-362"
+                ]
+            },
+            "title": "Claim Can Be Prevented by Anyone if Front-Ran",
+            "description": "The `claim` and `claimOnBehalf` functions perform delegation at the end of execution, making them vulnerable to front-running. An attacker can observe a pending claim transaction, extract the `_delegateInfo` parameter, and call `delegateBySig` directly before the claim executes. This increments the nonce, causing the original claim's delegation to fail and reverting the entire transaction. The root cause is the unprotected use of `delegateBySig` with a shared nonce space. This can be exploited by any observer of the mempool, leading to denial of service for legitimate claimants. The impact is disruption of the airdrop process for affected users.\n",
+            "severity": "Low",
+            "location": [
+                "ZkMerkleDistributor.sol::claim#",
+                "ZkMerkleDistributor.sol::claimOnBehalf#"
+            ],
+            "files": [
+                "zk-governance/src/ZkMerkleDistributor.sol"
             ]
         },
         {
             "id": 3,
             "category": {
                 "1": [
-                    "CWE-710"
+                    "CWE-693"
                 ],
                 "2": [
-                    "CWE-1164"
+                    "CWE-345"
+                ],
+                "3": [
+                    "CWE-347"
                 ]
             },
-            "title": "Redundant console.log statements from codebase",
-            "description": "1. **Description:** The contract contains multiple console.log statements that are useful during development but serve no purpose in production.\n2. **Cause:** Developers left debugging logs in the code without removing them before deployment.\n3. **Exploitation:** These statements cannot be exploited but increase gas costs slightly and clutter the code.\n4. **Impact:** While not a security risk, this reduces code readability and maintainability, and may lead to higher transaction costs.\n",
-            "severity": "Informational",
-            "location": [],
+            "title": "Not All Delegation Parameters Are Signed",
+            "description": "In the `ZkMerkleDistributor` contract, only the `delegatee` field of the `DelegateInfo` struct is signed during claim operations. Other parameters like `nonce` and `expiry` are not included in the signature, allowing an attacker to front-run the transaction, reuse the signature with a different delegatee, and claim the airdrop while bypassing the intended delegation. The root cause is incomplete signature coverage of the delegation data. This allows partial fulfillment of claims where tokens are claimed but not correctly delegated, undermining the intended governance distribution. The impact is a misalignment between token ownership and voting power delegation.\n",
+            "severity": "Low",
+            "location": [
+                "ZkMerkleDistributor.sol#166"
+            ],
             "files": [
-                "wsttao/contracts/wstTAO.sol"
+                "zk-governance/src/ZkMerkleDistributor.sol"
             ]
         },
         {
             "id": 4,
             "category": {
                 "1": [
-                    "CWE-664"
-                ],
-                "2": [
-                    "CWE-665"
-                ],
-                "3": [
-                    "CWE-1419"
+                    "CWE-682"
                 ]
             },
-            "title": "Uninitialized staking state",
-            "description": "1. **Description:** In the upgradable contract WrappedStakedTAO, the staking state is set in the constructor instead of the initialize function, which is unsafe for upgradeable contracts.\n2. **Cause:** Improper initialization pattern for upgradeable contracts using OpenZeppelin's UUPS proxy pattern, where state variables should be initialized in the initialize function, not the constructor.\n3. **Exploitation:** Since the staking variable is only used to get function selectors (not for state-dependent logic), this does not pose a direct security risk.\n4. **Impact:** This is an informational issue that affects code correctness and maintainability, potentially confusing developers and increasing the risk of errors in future upgrades.\n",
-            "severity": "Informational",
+            "title": "Voting Checkpoints Refer to Block Numbers Despite Unstable Block Production Frequency",
+            "description": "The `ZkTokenV1` contract uses block numbers for voting checkpoints, which are used to determine voting power during governance proposals. However, on ZKsync Era, block production is not consistent, making it difficult for users to predict when voting checkpoints occur. The root cause is the reliance on block numbers instead of timestamps for time-based logic. This can lead to user confusion and missed voting opportunities, especially for those unfamiliar with variable block times. The impact is reduced usability and fairness in the governance process.\n",
+            "severity": "Low",
             "location": [
-                "WrappedStakedTAO.sol::constructor",
-                "WrappedStakedTAO.sol::initialize"
+                "ZkTokenV1.sol",
+                "VotesUpgradeable.sol::getPastVotes#76-78"
             ],
             "files": [
-                "wsttao/contracts/wstTAO.sol"
+                "zk-governance/src/ZkTokenV1.sol"
+            ]
+        },
+        {
+            "id": 5,
+            "category": {
+                "1": [
+                    "CWE-707"
+                ],
+                "2": [
+                    "CWE-20"
+                ],
+                "3": [
+                    "CWE-1287"
+                ]
+            },
+            "title": "Problematic Edge Cases When Using `delegateBySig`",
+            "description": "The `delegateBySig` function is used during token claims to enable delegation via signature. However, this function only supports EOA signatures and does not support ERC-1271 or account abstraction, which are common on ZKsync Era. The root cause is the use of a legacy signature verification method that does not account for smart contract wallets. This can prevent certain users, especially those using smart accounts, from participating in delegation, limiting governance inclusivity. The impact is reduced accessibility for modern wallet types.\n",
+            "severity": "Low",
+            "location": [
+                "ZkMerkleDistributor.sol::delegateBySig#218"
+            ],
+            "files": [
+                "zk-governance/src/ZkMerkleDistributor.sol"
+            ]
+        },
+        {
+            "id": 6,
+            "category": {
+                "1": [
+                    "CWE-693"
+                ]
+            },
+            "title": "Initializer Is Not Disabled on Implementation",
+            "description": "The `ZkTokenV1` implementation contract is left in an uninitialized state, meaning its initializer function remains callable. While the deployment process initializes the proxy, the implementation itself could theoretically be reinitialized if someone were to deploy and initialize it independently. The root cause is the absence of a call to `_disableInitializers` in the constructor. This does not pose a direct risk in the current deployment setup, but it is a best practice to disable initializers to prevent misuse. The impact is minimal but represents a deviation from secure upgradeable contract patterns.\n",
+            "severity": "Informational",
+            "location": [
+                "ZkTokenV1.sol"
+            ],
+            "files": [
+                "zk-governance/src/ZkTokenV1.sol"
+            ]
+        },
+        {
+            "id": 7,
+            "category": {
+                "1": [
+                    "CWE-435"
+                ],
+                "2": [
+                    "CWE-436"
+                ]
+            },
+            "title": "Same `nonces` Mapping Is Used for Vote Delegation and Permit",
+            "description": "The `ZkTokenV1` contract inherits both `ERC20VotesUpgradeable` and `ERC20PermitUpgradeable`, which share the same `nonces` mapping. This means that a permit and a delegation action cannot use the same nonce value, as it would cause one of the transactions to fail. The root cause is the shared nonce space between two different signature schemes. Users or frontends must carefully coordinate nonce usage across permit and delegation actions to avoid transaction failures. The impact is potential transaction reverts due to nonce collisions, affecting user experience.\n",
+            "severity": "Low",
+            "location": [
+                "ZkTokenV1.sol",
+                "NoncesUpgradeable.sol::nonces#17"
+            ],
+            "files": [
+                "zk-governance/src/ZkTokenV1.sol"
+            ]
+        },
+        {
+            "id": 8,
+            "category": {
+                "1": [
+                    "CWE-707"
+                ],
+                "2": [
+                    "CWE-20"
+                ],
+                "3": [
+                    "CWE-1288"
+                ]
+            },
+            "title": "Missing Input Validation",
+            "description": "The `ZkMerkleDistributor` constructor does not validate that the `_windowStart` timestamp is less than `_windowEnd`. If these values are misconfigured, the claim window could be invalid or non-functional. The root cause is the lack of a simple bounds check during initialization. While the team considers misconfiguration unlikely and plans to redeploy if needed, this represents a missing safeguard. The impact is potential operational failure of the airdrop if timestamps are set incorrectly.\n",
+            "severity": "Informational",
+            "location": [
+                "ZkMerkleDistributor.sol#111-112"
+            ],
+            "files": [
+                "zk-governance/src/ZkMerkleDistributor.sol"
+            ]
+        },
+        {
+            "id": 9,
+            "category": {
+                "1": [
+                    "CWE-710"
+                ],
+                "2": [
+                    "CWE-1076"
+                ],
+                "3": [
+                    "CWE-1078"
+                ]
+            },
+            "title": "Code Clarity Suggestions",
+            "description": "Several code clarity issues were identified in the codebase. These include unnecessary use of static `BitMaps.get` instead of bound methods, failure to use `toTypedDataHash` for cleaner typed data hashing, and use of `verify` instead of `verifyCalldata` for calldata proofs. The root cause is suboptimal use of available Solidity patterns and library functions. While these do not affect security, they reduce code readability and maintainability. The impact is increased cognitive load for auditors and developers reading the code.\n",
+            "severity": "Informational",
+            "location": [
+                "ZkMerkleDistributor.sol#15",
+                "ZkMerkleDistributor.sol#118",
+                "ZkMerkleDistributor.sol#154-173",
+                "ZkMerkleDistributor.sol#207"
+            ],
+            "files": [
+                "zk-governance/src/ZkMerkleDistributor.sol"
+            ]
+        },
+        {
+            "id": 10,
+            "category": {
+                "1": [
+                    "CWE-710"
+                ],
+                "2": [
+                    "CWE-1059"
+                ],
+                "3": [
+                    "CWE-1111"
+                ]
+            },
+            "title": "Incomplete Docstrings",
+            "description": "The `isClaimed` function in `ZkMerkleDistributor.sol` lacks complete NatSpec documentation, particularly for return values. The root cause is incomplete commenting practices. This reduces the clarity of the public API and makes it harder for developers to understand function behavior without reading the implementation. The impact is reduced code maintainability and integration difficulty for external developers.\n",
+            "severity": "Informational",
+            "location": [
+                "ZkMerkleDistributor.sol::isClaimed#117-119"
+            ],
+            "files": [
+                "zk-governance/src/ZkMerkleDistributor.sol"
+            ]
+        },
+        {
+            "id": 12,
+            "category": {
+                "1": [
+                    "CWE-710"
+                ],
+                "2": [
+                    "CWE-1076"
+                ]
+            },
+            "title": "Lack of Security Contact",
+            "description": "The core contracts (`ZkCappedMinter`, `ZkMerkleDistributor`, and `ZkTokenV1`) do not include a `@custom:security-contact` NatSpec tag, making it unclear how to report future vulnerabilities. The root cause is the omission of a standard security disclosure practice. This could delay vulnerability reporting and resolution. The impact is reduced responsiveness to future security issues.\n",
+            "severity": "Informational",
+            "location": [
+                "ZkCappedMinter.sol",
+                "ZkMerkleDistributor.sol",
+                "ZkTokenV1.sol"
+            ],
+            "files": [
+                "zk-governance/src/ZkCappedMinter.sol",
+                "zk-governance/src/ZkMerkleDistributor.sol",
+                "zk-governance/src/ZkTokenV1.sol"
             ]
         }
     ],
     "affected_files": {
-        "wstTAO.sol": "// SPDX-License-Identifier: MIT\n// Compatible with OpenZeppelin Contracts ^5.0.0\npragma solidity ^0.8.24;\n\nimport {ERC20Upgradeable} from \"@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol\";\nimport {ERC20BurnableUpgradeable} from \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20BurnableUpgradeable.sol\";\nimport {ERC20PausableUpgradeable} from \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20PausableUpgradeable.sol\";\nimport {ERC20PermitUpgradeable} from \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20PermitUpgradeable.sol\";\nimport {Initializable} from \"@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol\";\nimport {OwnableUpgradeable} from \"@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol\";\nimport {UUPSUpgradeable} from \"@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol\";\n\nimport \"hardhat/console.sol\";\n\nimport \"./BLAKE2b.sol\";\nimport \"./interfaces/IStakingV2.sol\";\n\ncontract WrappedStakedTAO is Initializable, ERC20Upgradeable, ERC20PausableUpgradeable, OwnableUpgradeable, ERC20PermitUpgradeable, UUPSUpgradeable, ERC20BurnableUpgradeable {\n    // Precompile instances\n    IStaking public staking;\n    BLAKE2b private blake2bInstance;\n\n    uint16 private constant _netuid = 0;\n    bytes32 private _hotkey;\n    bytes32 private _address_as_pk;\n    bytes private constant evm_prefix = hex\"65766d3a\";\n    uint256 private _decimalConversionFactor;\n\n    string public constant NAME = \"Wrapped Staked TAO\";\n    string public constant SYMBOL = \"wstTAO\";\n    uint public constant INITIAL_SUPPLY = 0;\n    \n\n    /// @custom:oz-upgrades-unsafe-allow constructor\n    constructor() {\n        _disableInitializers();\n\n        staking = IStaking(ISTAKING_ADDRESS);\n    }\n\n    function initialize(address initialOwner) initializer public {\n        __ERC20_init(NAME, SYMBOL);\n        __ERC20Burnable_init();\n        __ERC20Pausable_init();\n        __Ownable_init(initialOwner);\n        __ERC20Permit_init(NAME);\n        __UUPSUpgradeable_init();\n\n        _hotkey = 0x20b0f8ac1d5416d32f5a552f98b570f06e8392ccb803029e04f63fbe0553c954;\n        _decimalConversionFactor = 10 ** 9;\n\n        blake2bInstance = new BLAKE2b();\n\n        bytes memory address_bytes = abi.encodePacked(address(this));\n        bytes memory input = new bytes(24);\n        for (uint i = 0; i < 4; i++) {\n            input[i] = evm_prefix[i];\n        }\n        for (uint i = 0; i < 20; i++) {\n            input[i + 4] = address_bytes[i];\n        }\n        _address_as_pk = blake2bInstance.blake2b_256(input);\n\n        console.log(\"address(this)\");\n        console.logBytes(address_bytes);\n        console.logBytes32(_address_as_pk);\n    }\n\n    function pause() public onlyOwner {\n        _pause();\n    }\n\n    function unpause() public onlyOwner {\n        _unpause();\n    }\n\n    function _authorizeUpgrade(address newImplementation)\n        internal\n        onlyOwner\n        override\n    {}\n\n    // The following functions are overrides required by Solidity.\n\n    function _update(address from, address to, uint256 value)\n        internal\n        override(ERC20Upgradeable, ERC20PausableUpgradeable)\n    {\n        super._update(from, to, value);\n    }\n\n  function stake(address to) public payable {\n    require(msg.value > 0, \"wstTAO: can't stake zero TAO\");\n\n    uint256 amountEvm = msg.value; // This is the amount in EVM decimals\n    console.log(\"amountEvm\", amountEvm);\n    console.log(\"address(this).balance\", address(this).balance);\n\n    // Get the current stake of the contract, this will be in RAO decimals\n    uint256 currentStakeRaoDecimals = getCurrentStake(_netuid);\n    console.log(\"currentStakeRaoDecimals\", currentStakeRaoDecimals);\n    // Stake the TAO\n    _safeStake(_hotkey, amountEvm, _netuid);\n    // Get the new stake of the contract\n    uint256 newStakeRaoDecimals = getCurrentStake(_netuid);\n    console.log(\"newStakeRaoDecimals\", newStakeRaoDecimals);\n    require(newStakeRaoDecimals > currentStakeRaoDecimals, \"wstTAO: stake didn't increase\");\n    // Calculate the amount of TAO staked\n    uint256 amountStakedRaoDecimals = newStakeRaoDecimals - currentStakeRaoDecimals;\n    console.log(\"amountStakedRaoDecimals\", amountStakedRaoDecimals);\n    // Calculate the amount of wstTAO to mint\n    uint256 amountToMintEvmDecimals = TAOtowstTAO_with_current_stake(amountStakedRaoDecimals, currentStakeRaoDecimals);\n    console.log(\"amountToMintEvmDecimals\", amountToMintEvmDecimals);\n    require(amountToMintEvmDecimals > 0, \"wstTAO: amount to mint is zero\");\n    // Mint the wstTAO\n    _mint(to, amountToMintEvmDecimals);\n  }\n\n  function unstake(uint256 amountEvm) public {\n    if (amountEvm == 0) {\n      require(amountEvm > 0, \"wstTAO: can't unstake zero wstTAO\");\n    }\n    require(getCurrentStake(_netuid) > 0, \"wstTAO: can't unstake wstTAO if the contract has no stake\");\n\n    address from = msg.sender;\n    require(balanceOf(from) >= amountEvm, \"wstTAO: can't unstake more wstTAO than user has\");\n\n    uint256 currentStakeRaoDecimals = getCurrentStake(_netuid);\n    console.log(\"currentStakeRaoDecimals\", currentStakeRaoDecimals);\n    // Convert the wstTAO to TAO; This is the amount we will unstake\n    uint256 amountInTAORaoDecimals = wstTAOtoTAO(amountEvm);\n    // Get the balance of the contract before unstaking\n    uint256 balanceBeforeEvmDecimals = address(this).balance;\n    // Unstake the wstTAO amount\n    _safeUnstake(_hotkey, amountInTAORaoDecimals, _netuid);\n    // Get the balance of the contract after unstaking\n    uint256 balanceAfterEvmDecimals = address(this).balance;\n    require(balanceAfterEvmDecimals > balanceBeforeEvmDecimals, \"wstTAO: balance didn't increase\");\n    \n    uint256 newStakeRaoDecimals = getCurrentStake(_netuid);\n    console.log(\"newStakeRaoDecimals\", newStakeRaoDecimals);\n    require(currentStakeRaoDecimals - newStakeRaoDecimals <= amountInTAORaoDecimals, \"wstTAO: unstaked more than owned\");\n    // Calculate the actual amount of TAO the contract got from the unstake\n    // Note: safe from underflow because of solidity version\n    uint256 actualAmountInTAOEvmDecimals = balanceAfterEvmDecimals - balanceBeforeEvmDecimals;\n\n    // Burn the wstTAO\n    _burn(from, amountEvm);\n    // Transfer the actual amount of TAO from our contract\n    _safeTransferTAO(from, actualAmountInTAOEvmDecimals); \n  }\n\n  function _safeUnstake(bytes32 hotkey, uint256 amountRaoDecimals, uint16 netuid) private {\n    require(amountRaoDecimals > 0, \"wstTAO: can't unstake zero TAO\");\n\n    uint256 currentStake = getCurrentStake(netuid);\n    require(currentStake >= amountRaoDecimals, \"wstTAO: current stake is lower than expected\");\n\n    (bool success, ) = ISTAKING_ADDRESS.call(abi.encodeWithSelector(staking.removeStake.selector, hotkey, amountRaoDecimals, uint256(netuid)));\n    require(success, \"wstTAO: failed to unstake\");\n  }\n\n  function _safeStake(bytes32 hotkey, uint256 amountEvm, uint16 netuid) private {\n    require(amountEvm > 0, \"wstTAO: can't stake zero wstTAO\");\n    uint256 amountRaoDecimals = amountEvm / _decimalConversionFactor;\n\n    console.log(\"amountRaoDecimals\", amountRaoDecimals);\n    console.logBytes32(hotkey);\n    //require(address(this).balance >= amount, \"wstTAO: contract does not have enough balance in unstaked\");\n    (bool success, ) = ISTAKING_ADDRESS.call(abi.encodeWithSelector(staking.addStake.selector, hotkey, amountRaoDecimals, netuid));\n    require(success, \"wstTAO: failed to stake\");\n  }\n  \n  /**\n  * @notice Shortcut to stake TAO\n  */\n  receive() external payable {\n    stake(msg.sender);\n  }\n\n  /**\n   * @notice Convert wstTAO to TAO\n   * @param amountEvm The amount of wstTAO to convert\n   * @return amountRaoDecimals The amount of TAO in RAO decimals\n   */\n  function wstTAOtoTAO(uint256 amountEvm) view public returns (uint256) {\n    uint256 currentStakeRaoDecimals = getCurrentStake(_netuid);\n    uint256 currentIssuance = super.totalSupply();\n    if (currentIssuance == 0) {\n      return 0; // should never happen\n    }\n    return amountEvm * currentStakeRaoDecimals / currentIssuance;\n  }\n\n\n  function TAOtowstTAO_with_current_stake(uint256 amountRaoDecimals, uint256 currentStakeRaoDecimals) view public returns (uint256) {\n    uint256 currentIssuance = super.totalSupply();\n    if (currentIssuance == 0 || currentStakeRaoDecimals == 0) {\n      // Issue 1:1, with decimal conversion\n      return amountRaoDecimals * _decimalConversionFactor; // Would happen on init.\n    }\n    return amountRaoDecimals * currentIssuance / currentStakeRaoDecimals;\n  }\n\n  function TAOtowstTAO(uint256 amountRaoDecimals) view public returns (uint256) {\n    uint256 currentStakeRaoDecimals = getCurrentStake(_netuid);\n    uint256 currentIssuance = super.totalSupply();\n    if (currentIssuance == 0 || currentStakeRaoDecimals == 0) {\n      // Issue 1:1, with decimal conversion\n      return amountRaoDecimals * _decimalConversionFactor; // Would happen on init.\n    }\n    return amountRaoDecimals * currentIssuance / currentStakeRaoDecimals;\n  }\n\n  function _safeTransferTAO(address to, uint256 amountEvm) private {\n    //require(address(this).balance >= amount, \"wstTAO: contract does not have enough balance in unstaked\");\n    (bool sent, ) = to.call{value: amountEvm, gas: gasleft()}(\"\");\n    require(sent, \"wstTAO: failed to send TAO\");\n  }\n\n  function getCurrentStake(uint16 netuid) public view returns (uint256) {\n    (bool success, bytes memory resultData) = ISTAKING_ADDRESS.staticcall(\n      abi.encodeWithSelector(staking.getStake.selector, _hotkey, _address_as_pk, netuid)\n    );\n  \n    require(success, \"Failed to read getStake\");\n    if (resultData.length == 0) {\n      return 0;\n    }\n    return abi.decode(resultData, (uint256));\n  }\n  \n  function getAddressAsPk() public view returns (bytes32) {\n    return _address_as_pk;\n  }\n}\n"
+        "ZkCappedMinter.sol": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.24;\n\nimport {IMintableAndDelegatable} from \"src/interfaces/IMintableAndDelegatable.sol\";\n\n/// @title ZkCappedMinter\n/// @author [ScopeLift](https://scopelift.co)\n/// @notice A contract to allow a permissioned entity to mint ZK tokens up to a given amount (the cap).\ncontract ZkCappedMinter {\n  /// @notice The contract where the tokens will be minted by an authorized minter.\n  IMintableAndDelegatable public immutable TOKEN;\n\n  /// @notice The address that is allowed to mint tokens.\n  address public immutable ADMIN;\n\n  /// @notice The maximum number of tokens that may be minted by the ZkCappedMinter.\n  uint256 public immutable CAP;\n\n  /// @notice The cumulative number of tokens that have been minted by the ZkCappedMinter.\n  uint256 public minted = 0;\n\n  /// @notice Error for when the cap is exceeded.\n  error ZkCappedMinter__CapExceeded(address minter, uint256 amount);\n\n  /// @notice Error for when the caller is not the admin.\n  error ZkCappedMinter__Unauthorized(address account);\n\n  /// @notice Constructor for a new ZkCappedMinter contract\n  /// @param _token The token contract where tokens will be minted.\n  /// @param _admin The address that is allowed to mint tokens.\n  /// @param _cap The maximum number of tokens that may be minted by the ZkCappedMinter.\n  constructor(IMintableAndDelegatable _token, address _admin, uint256 _cap) {\n    TOKEN = _token;\n    ADMIN = _admin;\n    CAP = _cap;\n  }\n\n  /// @notice Mints a given amount of tokens to a given address, so long as the cap is not exceeded.\n  /// @param _to The address that will receive the new tokens.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be created.\n  function mint(address _to, uint256 _amount) external {\n    _revertIfUnauthorized();\n    _revertIfCapExceeded(_amount);\n    minted += _amount;\n    TOKEN.mint(_to, _amount);\n  }\n\n  /// @notice Reverts if msg.sender is not the contract admin.\n  function _revertIfUnauthorized() internal view {\n    if (msg.sender != ADMIN) {\n      revert ZkCappedMinter__Unauthorized(msg.sender);\n    }\n  }\n\n  /// @notice Reverts if the amount of new tokens will increase the minted tokens beyond the mint cap.\n  /// @param _amount The quantity of tokens, in raw decimals, that will checked against the cap.\n  function _revertIfCapExceeded(uint256 _amount) internal view {\n    if (minted + _amount > CAP) {\n      revert ZkCappedMinter__CapExceeded(msg.sender, _amount);\n    }\n  }\n}\n",
+        "ZkTokenV1.sol": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.24;\n\nimport {Initializable} from \"@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol\";\nimport {ERC20Upgradeable} from \"@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol\";\nimport {ERC20VotesUpgradeable} from\n  \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20VotesUpgradeable.sol\";\nimport {AccessControlUpgradeable} from \"@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol\";\nimport {ERC20PermitUpgradeable} from\n  \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20PermitUpgradeable.sol\";\nimport {NoncesUpgradeable} from \"@openzeppelin/contracts-upgradeable/utils/NoncesUpgradeable.sol\";\n\n/// @title ZkTokenV1\n/// @author [ScopeLift](https://scopelift.co)\n/// @notice A proxy-upgradeable governance token with minting and burning capability gated by access controls.\ncontract ZkTokenV1 is Initializable, ERC20VotesUpgradeable, ERC20PermitUpgradeable, AccessControlUpgradeable {\n  /// @notice The unique identifier constant used to represent the administrator of the minter role. An address that\n  /// has this role may grant or revoke the minter role from other addresses. This role itself may be granted or\n  /// revoked by the DEFAULT_ADMIN_ROLE.\n  bytes32 public constant MINTER_ADMIN_ROLE = keccak256(\"MINTER_ADMIN_ROLE\");\n\n  /// @notice The unique identifier constant used to represent the administrator of the burner role. An address that\n  /// has this role may grant or revoke the burner role from other addresses. This role itself may be granted or\n  /// revoked by the DEFAULT_ADMIN_ROLE.\n  bytes32 public constant BURNER_ADMIN_ROLE = keccak256(\"BURNER_ADMIN_ROLE\");\n\n  /// @notice The unique identifier constant used to represent the minter role. An address that has this role may call\n  /// the `mint` method, creating new tokens and assigning them to specified address. This role may be granted or\n  /// revoked by the MINTER_ADMIN_ROLE.\n  bytes32 public constant MINTER_ROLE = keccak256(\"MINTER_ROLE\");\n\n  /// @notice The unique identifier constant used to represent the burner role. An address that has this role may call\n  /// the `burn` method, destroying tokens held by a given address, removing them from the total supply. This role may\n  // be granted or revoked by and address holding the BURNER_ADMIN_ROLE.\n  bytes32 public constant BURNER_ROLE = keccak256(\"BURNER_ROLE\");\n\n  /// @notice A one-time configuration method meant to be called immediately upon the deployment of ZkTokenV1. It sets\n  /// up the token's name and symbol, configures and assigns role admins, and mints the initial token supply.\n  /// @param _admin The address that will be be assigned all three role admins\n  /// @param _mintReceiver The address that will receive the initial token supply.\n  /// @param _mintAmount The amount of tokens, in raw decimals, that will be minted to the mint receiver's wallet.\n  function initialize(address _admin, address _mintReceiver, uint256 _mintAmount) external initializer {\n    __ERC20_init(\"zkSync\", \"ZK\");\n    __ERC20Permit_init(\"zkSync\");\n    _grantRole(DEFAULT_ADMIN_ROLE, _admin);\n    _grantRole(MINTER_ADMIN_ROLE, _admin);\n    _grantRole(BURNER_ADMIN_ROLE, _admin);\n    _setRoleAdmin(MINTER_ROLE, MINTER_ADMIN_ROLE);\n    _setRoleAdmin(BURNER_ROLE, BURNER_ADMIN_ROLE);\n    _mint(_mintReceiver, _mintAmount);\n  }\n\n  /// @notice Creates a new quantity of tokens for a given address.\n  /// @param _to The address that will receive the new tokens.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be created.\n  /// @dev This method may only be called by an address that has been assigned the minter role by the minter role\n  /// admin.\n  function mint(address _to, uint256 _amount) external onlyRole(MINTER_ROLE) {\n    _mint(_to, _amount);\n  }\n\n  /// @notice Destroys tokens held by a given address and removes them from the total supply.\n  /// @param _from The address from which tokens will be removed and destroyed.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be destroyed.\n  /// @dev This method may only be called by an address that has been assigned the burner role by the burner role\n  /// admin.\n  function burn(address _from, uint256 _amount) external onlyRole(BURNER_ROLE) {\n    _burn(_from, _amount);\n  }\n\n  /// @inheritdoc ERC20PermitUpgradeable\n  /// @dev Overriding this function to resolve ambiguity in the inheritance hierarchy.\n  function nonces(address owner) public view override(ERC20PermitUpgradeable, NoncesUpgradeable) returns (uint256) {\n    return ERC20PermitUpgradeable.nonces(owner);\n  }\n\n  /// @inheritdoc ERC20VotesUpgradeable\n  /// @dev Overriding this function to resolve ambiguity in the inheritance hierarchy.\n  function _update(address from, address to, uint256 value) internal override(ERC20VotesUpgradeable, ERC20Upgradeable) {\n    ERC20VotesUpgradeable._update(from, to, value);\n  }\n}\n",
+        "ZkMerkleDistributor.sol": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.24;\n\nimport {BitMaps} from \"@openzeppelin/contracts/utils/structs/BitMaps.sol\";\nimport {IMintableAndDelegatable} from \"src/interfaces/IMintableAndDelegatable.sol\";\nimport {EIP712} from \"@openzeppelin/contracts/utils/cryptography/EIP712.sol\";\nimport {MerkleProof} from \"@openzeppelin/contracts/utils/cryptography/MerkleProof.sol\";\nimport {Nonces} from \"@openzeppelin/contracts/utils/Nonces.sol\";\nimport {SignatureChecker} from \"@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol\";\n\n/// @title ZkMerkleDistributor\n/// @author [ScopeLift](https://scopelift.co)\n/// @notice A contract that allows a user to claim a token distribution against a Merkle tree root.\ncontract ZkMerkleDistributor is EIP712, Nonces {\n  using BitMaps for BitMaps.BitMap;\n\n  /// @dev A struct of delegate information used for signature based delegatebySig.\n  struct DelegateInfo {\n    address delegatee;\n    uint256 nonce;\n    uint256 expiry;\n    uint8 v;\n    bytes32 r;\n    bytes32 s;\n  }\n\n  struct ClaimSignatureInfo {\n    address signingClaimant;\n    bytes signature;\n    uint256 expiry;\n  }\n\n  /// @notice Type hash of the data that makes up the claim.\n  bytes32 public constant ZK_CLAIM_TYPEHASH = keccak256(\n    \"Claim(uint256 index,address claimant,uint256 amount,bytes32[] merkleProof,address delegatee,uint256 expiry,uint256 nonce)\"\n  );\n\n  /// @notice The address of the admin of the MerkleDistributor.\n  address public immutable ADMIN;\n\n  /// @notice The token contract for the tokens to be claimed / distributed.\n  IMintableAndDelegatable public immutable TOKEN;\n\n  /// @notice The Merkle root for the distribution.\n  bytes32 public immutable MERKLE_ROOT;\n\n  /// @notice The maximum number of tokens that may be claimed using the MerkleDistributor.\n  uint256 public immutable MAXIMUM_TOTAL_CLAIMABLE;\n\n  /// @notice The start of the period when claims may be made.\n  uint256 public immutable WINDOW_START;\n\n  /// @notice The end of the period when claims may be made.\n  uint256 public immutable WINDOW_END;\n\n  /// @notice This is a packed array of booleans for tracking completion of claims.\n  BitMaps.BitMap internal claimedBitMap;\n\n  /// @notice This is the total amount of tokens that have been claimed so far.\n  uint256 public totalClaimed;\n\n  /// @notice Event that is emitted whenever a call to claim succeeds.\n  event Claimed(uint256 index, address account, uint256 amount);\n\n  /// @notice Error thrown when the claim has already been claimed.\n  error ZkMerkleDistributor__AlreadyClaimed();\n\n  /// @notice Error thrown or when the claim window is not open and should be.\n  error ZkMerkleDistributor__ClaimWindowNotOpen();\n\n  /// @notice Error thrown when the claim window is open and should not be.\n  error ZkMerkleDistributor__ClaimWindowNotYetClosed();\n\n  /// @notice Error for when the claim has an invalid proof.\n  error ZkMerkleDistributor__InvalidProof();\n\n  /// @notice Error for when the total claimed exceeds the total amount claimed.\n  error ZkMerkleDistributor__ClaimAmountExceedsMaximum();\n\n  /// @notice Error for when the sweep has already been done.\n  error ZkMerkleDistributor__SweepAlreadyDone();\n\n  /// @notice Error for when the caller is not the admin.\n  error ZkMerkleDistributor__Unauthorized(address account);\n\n  /// @notice Thrown if a caller supplies an invalid signature to a method that requires one.\n  error ZkMerkleDistributor__InvalidSignature();\n\n  /// @notice Thrown if the caller submits an expired signature\n  error ZkMerkleDistributor__ExpiredSignature();\n\n  /// @notice Constructor for a new MerkleDistributor contract\n  /// @param _admin The address that is allowed to execute \"sweepUnclaimed\"\n  /// @param _token The contract of the token distributed by the Merkle Distributor.\n  /// @param _merkleRoot The Merkle root for the distribution.\n  /// @param _maximumTotalClaimable The maximum number of tokens that may be claimed by the MerkleDistributor.\n  /// @param _windowStart The start of the time window during which claims may be made.\n  /// @param _windowEnd The end of the time window during which claims may be made.\n  constructor(\n    address _admin,\n    IMintableAndDelegatable _token,\n    bytes32 _merkleRoot,\n    uint256 _maximumTotalClaimable,\n    uint256 _windowStart,\n    uint256 _windowEnd\n  ) EIP712(\"ZkMerkleDistributor\", \"1\") {\n    ADMIN = _admin;\n    TOKEN = _token;\n    MERKLE_ROOT = _merkleRoot;\n    MAXIMUM_TOTAL_CLAIMABLE = _maximumTotalClaimable;\n    WINDOW_START = _windowStart;\n    WINDOW_END = _windowEnd;\n  }\n\n  /// @notice Returns true if the index has been claimed.\n  /// @param _index The index of the claim.\n  function isClaimed(uint256 _index) public view returns (bool) {\n    return BitMaps.get(claimedBitMap, _index);\n  }\n\n  /// @notice Claims the tokens for a claimant, given a claimant address, an index, an amount, and a merkle proof.\n  /// @dev This method makes use of signature parameters to delegate the claimant's voting power to another address.\n  /// @param _index The index of the claim.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be created.\n  /// @param _merkleProof The Merkle proof for the claim.\n  /// @param _delegateInfo The address where the voting power of the new tokens will be delegated.\n  function claim(uint256 _index, uint256 _amount, bytes32[] calldata _merkleProof, DelegateInfo memory _delegateInfo)\n    external\n    virtual\n  {\n    _claim(_index, msg.sender, _amount, _merkleProof, _delegateInfo);\n  }\n\n  /// @notice Claims on behalf of another account, using the ERC-712 or ERC-1271 signature standard.\n  /// @dev This method makes use of the _signature parameter to verify the claim on behalf of the claimer, and\n  /// separate signature parameters to delegate the claimer's voting power to another address.\n  /// @param _index The index of the claim.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be created.\n  /// @param _merkleProof The Merkle proof for the claim.\n  /// @param _claimSignatureInfo Signature information provided by the claimer.\n  /// @param _delegateInfo Delegate information for the claimer.\n  function claimOnBehalf(\n    uint256 _index,\n    uint256 _amount,\n    bytes32[] calldata _merkleProof,\n    ClaimSignatureInfo calldata _claimSignatureInfo,\n    DelegateInfo memory _delegateInfo\n  ) external {\n    bytes32 _dataHash;\n\n    if (_claimSignatureInfo.expiry <= block.timestamp) {\n      revert ZkMerkleDistributor__ExpiredSignature();\n    }\n    unchecked {\n      _dataHash = keccak256(\n        abi.encodePacked(\n          \"\\x19\\x01\",\n          _domainSeparatorV4(),\n          keccak256(\n            abi.encode(\n              ZK_CLAIM_TYPEHASH,\n              _index,\n              _claimSignatureInfo.signingClaimant,\n              _amount,\n              _merkleProof,\n              _delegateInfo.delegatee,\n              _claimSignatureInfo.expiry,\n              _useNonce(_claimSignatureInfo.signingClaimant)\n            )\n          )\n        )\n      );\n    }\n    _revertIfSignatureIsNotValidNow(_claimSignatureInfo.signingClaimant, _dataHash, _claimSignatureInfo.signature);\n    _claim(_index, _claimSignatureInfo.signingClaimant, _amount, _merkleProof, _delegateInfo);\n  }\n\n  /// @notice Allows the admin to sweep unclaimed tokens to a given address.\n  /// @param _unclaimedReceiver The address that will receive the unclaimed tokens.\n  function sweepUnclaimed(address _unclaimedReceiver) external {\n    _revertIfClaimWindowHasNotClosed();\n    _revertIfUnauthorized();\n    _revertIfAlreadySwept();\n    TOKEN.mint(_unclaimedReceiver, MAXIMUM_TOTAL_CLAIMABLE - totalClaimed);\n    totalClaimed = MAXIMUM_TOTAL_CLAIMABLE;\n  }\n\n  /// @notice Claims the tokens for a given index, account, amount, and merkle proof.\n  /// @param _index The index of the claim.\n  /// @param _claimant The address that will receive the new tokens.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be created.\n  /// @param _merkleProof The Merkle proof for the claim.\n  /// @dev Internal method for claiming tokens, called by 'claim' and 'claimOnBehalf'.\n  function _claim(\n    uint256 _index,\n    address _claimant,\n    uint256 _amount,\n    bytes32[] calldata _merkleProof,\n    DelegateInfo memory _delegateInfo\n  ) internal {\n    _revertIfClaimWindowNotOpen();\n    _revertIfClaimAmountExceedsMaximum(_amount);\n    _revertIfAlreadyClaimed(_index);\n\n    // Verify the merkle proof.\n    bytes32 node = keccak256(abi.encodePacked(_index, _claimant, _amount));\n    if (!MerkleProof.verify(_merkleProof, MERKLE_ROOT, node)) {\n      revert ZkMerkleDistributor__InvalidProof();\n    }\n\n    // Bump the total amount claimed, mark it claimed, send the token, and emit the event.\n    totalClaimed += _amount;\n    _setClaimed(_index);\n    TOKEN.mint(_claimant, _amount);\n    emit Claimed(_index, _claimant, _amount);\n\n    // Use delegateBySig to delegate on behalf of the claimer\n    TOKEN.delegateBySig(\n      _delegateInfo.delegatee,\n      _delegateInfo.nonce,\n      _delegateInfo.expiry,\n      _delegateInfo.v,\n      _delegateInfo.r,\n      _delegateInfo.s\n    );\n  }\n\n  /// @notice Allows a msg.sender to increment their nonce and invalidate any of their pending signatures.\n  function invalidateNonce() external {\n    _useNonce(msg.sender);\n  }\n\n  // @dev Returns the domain separator used in the encoding of the signature for {permit}, as defined by {EIP712}.\n  function DOMAIN_SEPARATOR() external view returns (bytes32) {\n    return _domainSeparatorV4();\n  }\n\n  /// @notice Reverts if the caller is not the admin.\n  function _revertIfUnauthorized() internal view {\n    if (msg.sender != ADMIN) {\n      revert ZkMerkleDistributor__Unauthorized(msg.sender);\n    }\n  }\n\n  /// @notice Updates the tracking data to mark the claim has been done.\n  /// @param _index The index of the claim.\n  function _setClaimed(uint256 _index) private {\n    BitMaps.set(claimedBitMap, _index);\n  }\n\n  /// @notice Reverts if already claimed.\n  /// @param _index The index of the claim.\n  function _revertIfAlreadyClaimed(uint256 _index) internal view {\n    if (isClaimed(_index)) {\n      revert ZkMerkleDistributor__AlreadyClaimed();\n    }\n  }\n\n  /// @notice Reverts if the claim window is not open.\n  function _revertIfClaimWindowNotOpen() internal view {\n    if (block.timestamp < WINDOW_START || block.timestamp >= WINDOW_END) {\n      revert ZkMerkleDistributor__ClaimWindowNotOpen();\n    }\n  }\n\n  /// @notice Reverts if the claim window is open.\n  function _revertIfClaimWindowHasNotClosed() internal view {\n    if (block.timestamp < WINDOW_END) {\n      revert ZkMerkleDistributor__ClaimWindowNotYetClosed();\n    }\n  }\n\n  /// @notice Reverts if the claim amount exceeds the maximum.\n  /// @param _amount The quantity of tokens, in raw decimals, that will be created.\n  function _revertIfClaimAmountExceedsMaximum(uint256 _amount) internal view {\n    if (_amount > MAXIMUM_TOTAL_CLAIMABLE) {\n      revert ZkMerkleDistributor__ClaimAmountExceedsMaximum();\n    }\n  }\n\n  /// @notice Reverts if the sweep has already been done.\n  function _revertIfAlreadySwept() internal view {\n    if (totalClaimed >= MAXIMUM_TOTAL_CLAIMABLE) {\n      revert ZkMerkleDistributor__SweepAlreadyDone();\n    }\n  }\n\n  /// @notice Reverts if the signature is not valid\n  /// @param _signer Address of the signer.\n  /// @param _hash Hash of the message.\n  /// @param _signature Signature to validate.\n  function _revertIfSignatureIsNotValidNow(address _signer, bytes32 _hash, bytes memory _signature) internal view {\n    bool _isValid = SignatureChecker.isValidSignatureNow(_signer, _hash, _signature);\n    if (!_isValid) {\n      revert ZkMerkleDistributor__InvalidSignature();\n    }\n  }\n}\n"
     }
 }

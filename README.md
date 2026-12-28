@@ -108,11 +108,11 @@ FORGE-Curated/
 | --- | --- |
 | **Total Audit Reports Processed** | 323 |
 | **Reports with Accessible Source Code** | 208 |
-| **Total Projects** | 253 |
+| **Total Projects** | 255 |
 | **Total Findings** | 2,489 |
-| **Total Solidity Files** | 29,163 |
-| **Total Lines of Code (LoC)** | 4,743,831 |
-| **Avg. LoC per Project** | ~18,750 |
+| **Total Solidity Files** | 29,390 |
+| **Total Lines of Code (LoC)** | 4,768,396 |
+| **Avg. LoC per Project** | ~18,700 |
 | **Avg. Files per Project** | ~115 |
 | **Solidity Version Distribution** | --- |
 | ^0.8 | 198 |
@@ -136,8 +136,8 @@ FORGE-Curated/
 
 | Metric | Value |
 | --- | --- |
-| **Total Vulnerability-File Pairs (VFPs)** | 621 |
-| **High-Impact VFPs (Medium/High/Critical)** | 306 |
+| **Total Vulnerability-File Pairs (VFPs)** | 618 |
+| **High-Impact VFPs (Medium/High/Critical)** | 309 |
 
 > [!NOTE]
 > Many to-many relationship between findings and files, so the number of VFPs is less than total findings.

@@ -1,94 +1,53 @@
 {
     "vfp_id": "vfp_00472",
-    "project_name": "USDT0 Child Token Audit.md",
+    "project_name": "Parallel Protocol - Zenith Audit Report.pdf",
     "findings": [
         {
-            "id": 5,
-            "category": {
-                "1": [
-                    "CWE-710"
-                ],
-                "2": [
-                    "CWE-1068"
-                ]
-            },
-            "title": "Missing Support for EIP-3009",
-            "description": "The developer documentation claims support for EIP-3009 (gasless transfers), but the `UChildUSDT0` contract does not implement the required `transferWithAuthorization` and `receiveWithAuthorization` functions. This discrepancy misleads developers and users who expect gasless transfer functionality, potentially leading to integration errors or failed transactions. The cause is an omission in the contract implementation despite documentation claims. This undermines trust in the project's documentation and limits the utility of the token.\n",
-            "severity": "Low",
-            "location": [
-                "UChildUSDT0.sol#L9-L197",
-                "developer documentation"
-            ],
-            "files": [
-                "UChildERC20Proxy/UChildERC20Proxy.sol"
-            ]
-        },
-        {
-            "id": 6,
+            "id": 10,
             "category": {
                 "1": [
                     "CWE-691"
                 ],
                 "2": [
-                    "CWE-799"
-                ],
-                "3": [
-                    "CWE-837"
+                    "CWE-362"
                 ]
             },
-            "title": "Redundant Event Emission",
-            "description": "The `addToBlockedList` and `removeFromBlockedList` functions in `WithBlockedList.sol` emit events without first checking if the blocklist state has actually changed. This can result in redundant events being emitted when an address is added or removed multiple times, leading to unnecessary gas costs and potentially misleading off-chain monitoring systems. The root cause is the absence of a state-diff check before event emission. While the impact is minor, it affects efficiency and data reliability.\n",
+            "title": "A re-org may affect SideChainFeeCollector.sol/:release()",
+            "description": "The release function in SideChainFeeCollector uses mutable storage variables destinationReceiver and bridgeableToken without passing them as parameters. If a reorg occurs, the transaction order could change such that release is executed before an update to these variables, causing funds to be sent to outdated or invalid addresses. The root cause is the reliance on storage state that can be modified in the same block. An attacker could potentially exploit chain reorganizations or frontrun updates to manipulate fund destinations. The impact includes loss of funds, incorrect token distribution, and reduced security of the fee release mechanism.\n",
             "severity": "Low",
             "location": [
-                "WithBlockedList.sol#L37",
-                "WithBlockedList.sol#L42"
+                "SideChainFeeCollector.sol::release",
+                "SideChainFeeCollector.sol::updateDestinationReceiver",
+                "SideChainFeeCollector.sol::updateBridgeableToken"
             ],
             "files": [
-                "UChildERC20Proxy/UChildERC20Proxy.sol"
+                "cd3992aec0847063c2b979c51f6cac7dd2ff03bd/tokenomics/contracts/fees/SideChainFeeCollector.sol"
             ]
         },
         {
-            "id": 7,
+            "id": 4,
             "category": {
                 "1": [
-                    "CWE-710"
+                    "CWE-682"
                 ],
                 "2": [
-                    "CWE-1076"
+                    "CWE-1339"
                 ]
             },
-            "title": "Missing ERC-165 Support",
-            "description": "The `UChildUSDT0` contract implements EIP-7802 but does not support ERC-165, meaning it lacks the `supportsInterface` function to advertise its interface compliance. This makes it harder for external contracts to reliably detect whether the contract supports specific standards, reducing interoperability. The cause is the omission of the `IERC165` interface and implementation. Although the functionality exists, the lack of standard discovery mechanism is a compatibility issue.\n",
-            "severity": "Low",
+            "title": "The SideChainFeeCollector does not work correctly when the fee token has decimals other than 18",
+            "description": "The SideChainFeeCollector contract uses a fixed constant BRIDGEABLE_CONVERSION_DECIMALS = 1e12 to convert fee token amounts for bridging. This conversion logic assumes the fee token has 18 decimals. If the fee token has more than 18 decimals, precision will be lost during division, resulting in token loss. If the token has fewer than 18 decimals, the calculated bridgeable amount may be incorrect due to integer division truncation. The root cause is the hardcoded conversion factor that does not account for variable token decimals. An attacker could potentially exploit this by using a token with non-standard decimals to manipulate the bridged amount or cause miscalculations. The impact includes incorrect token transfers, loss of user funds, and unreliable fee collection and distribution across chains.\n",
+            "severity": "Medium",
             "location": [
-                "UChildUSDT0.sol#L9-L197"
+                "SideChainFeeCollector.sol#L21",
+                "SideChainFeeCollector.sol#L129",
+                "SideChainFeeCollector.sol::_calcBridgeableAmount"
             ],
             "files": [
-                "UChildERC20Proxy/UChildERC20Proxy.sol"
-            ]
-        },
-        {
-            "id": 8,
-            "category": {
-                "1": [
-                    "CWE-707"
-                ],
-                "2": [
-                    "CWE-20"
-                ]
-            },
-            "title": "Missing Zero-Address Check",
-            "description": "The `upgradeToUSDT0` function in `UChildUSDT0.sol` does not validate that the `newAdmin` parameter is not the zero address. If accidentally set to zero, the contract could become unmanageable, as administrative functions would be inaccessible. This is a common configuration risk in upgradeable contracts. The root cause is the lack of input validation for critical address parameters. This could lead to permanent loss of control if triggered.\n",
-            "severity": "Low",
-            "location": [
-                "UChildUSDT0.sol#L16"
-            ],
-            "files": [
-                "UChildERC20Proxy/UChildERC20Proxy.sol"
+                "cd3992aec0847063c2b979c51f6cac7dd2ff03bd/tokenomics/contracts/fees/SideChainFeeCollector.sol"
             ]
         }
     ],
     "affected_files": {
-        "UChildERC20Proxy.sol": "\n// File: contracts/common/Proxy/IERCProxy.sol\n\npragma solidity 0.6.6;\n\ninterface IERCProxy {\n    function proxyType() external pure returns (uint256 proxyTypeId);\n\n    function implementation() external view returns (address codeAddr);\n}\n\n// File: contracts/common/Proxy/Proxy.sol\n\npragma solidity 0.6.6;\n\n\nabstract contract Proxy is IERCProxy {\n    function delegatedFwd(address _dst, bytes memory _calldata) internal {\n        // solium-disable-next-line security/no-inline-assembly\n        assembly {\n            let result := delegatecall(\n                sub(gas(), 10000),\n                _dst,\n                add(_calldata, 0x20),\n                mload(_calldata),\n                0,\n                0\n            )\n            let size := returndatasize()\n\n            let ptr := mload(0x40)\n            returndatacopy(ptr, 0, size)\n\n            // revert instead of invalid() bc if the underlying call failed with invalid() it already wasted gas.\n            // if the call returned error data, forward it\n            switch result\n                case 0 {\n                    revert(ptr, size)\n                }\n                default {\n                    return(ptr, size)\n                }\n        }\n    }\n\n    function proxyType() external virtual override pure returns (uint256 proxyTypeId) {\n        // Upgradeable proxy\n        proxyTypeId = 2;\n    }\n\n    function implementation() external virtual override view returns (address);\n}\n\n// File: contracts/common/Proxy/UpgradableProxy.sol\n\npragma solidity 0.6.6;\n\n\ncontract UpgradableProxy is Proxy {\n    event ProxyUpdated(address indexed _new, address indexed _old);\n    event ProxyOwnerUpdate(address _new, address _old);\n\n    bytes32 constant IMPLEMENTATION_SLOT = keccak256(\"matic.network.proxy.implementation\");\n    bytes32 constant OWNER_SLOT = keccak256(\"matic.network.proxy.owner\");\n\n    constructor(address _proxyTo) public {\n        setProxyOwner(msg.sender);\n        setImplementation(_proxyTo);\n    }\n\n    fallback() external payable {\n        delegatedFwd(loadImplementation(), msg.data);\n    }\n\n    receive() external payable {\n        delegatedFwd(loadImplementation(), msg.data);\n    }\n\n    modifier onlyProxyOwner() {\n        require(loadProxyOwner() == msg.sender, \"NOT_OWNER\");\n        _;\n    }\n\n    function proxyOwner() external view returns(address) {\n        return loadProxyOwner();\n    }\n\n    function loadProxyOwner() internal view returns(address) {\n        address _owner;\n        bytes32 position = OWNER_SLOT;\n        assembly {\n            _owner := sload(position)\n        }\n        return _owner;\n    }\n\n    function implementation() external override view returns (address) {\n        return loadImplementation();\n    }\n\n    function loadImplementation() internal view returns(address) {\n        address _impl;\n        bytes32 position = IMPLEMENTATION_SLOT;\n        assembly {\n            _impl := sload(position)\n        }\n        return _impl;\n    }\n\n    function transferProxyOwnership(address newOwner) public onlyProxyOwner {\n        require(newOwner != address(0), \"ZERO_ADDRESS\");\n        emit ProxyOwnerUpdate(newOwner, loadProxyOwner());\n        setProxyOwner(newOwner);\n    }\n\n    function setProxyOwner(address newOwner) private {\n        bytes32 position = OWNER_SLOT;\n        assembly {\n            sstore(position, newOwner)\n        }\n    }\n\n    function updateImplementation(address _newProxyTo) public onlyProxyOwner {\n        require(_newProxyTo != address(0x0), \"INVALID_PROXY_ADDRESS\");\n        require(isContract(_newProxyTo), \"DESTINATION_ADDRESS_IS_NOT_A_CONTRACT\");\n\n        emit ProxyUpdated(_newProxyTo, loadImplementation());\n        \n        setImplementation(_newProxyTo);\n    }\n\n    function updateAndCall(address _newProxyTo, bytes memory data) payable public onlyProxyOwner {\n        updateImplementation(_newProxyTo);\n\n        (bool success, bytes memory returnData) = address(this).call{value: msg.value}(data);\n        require(success, string(returnData));\n    }\n\n    function setImplementation(address _newProxyTo) private {\n        bytes32 position = IMPLEMENTATION_SLOT;\n        assembly {\n            sstore(position, _newProxyTo)\n        }\n    }\n    \n    function isContract(address _target) internal view returns (bool) {\n        if (_target == address(0)) {\n            return false;\n        }\n\n        uint256 size;\n        assembly {\n            size := extcodesize(_target)\n        }\n        return size > 0;\n    }\n}\n\n// File: contracts/child/ChildToken/UpgradeableChildERC20/UChildERC20Proxy.sol\n\npragma solidity 0.6.6;\n\n\ncontract UChildERC20Proxy is UpgradableProxy {\n    constructor(address _proxyTo)\n        public\n        UpgradableProxy(_proxyTo)\n    {}\n}\n"
+        "SideChainFeeCollector.sol": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.25;\n\nimport { OptionsBuilder } from \"@layerzerolabs/lz-evm-oapp-v2/contracts/oapp/libs/OptionsBuilder.sol\";\nimport { SendParam, IOFT } from \"@layerzerolabs/lz-evm-oapp-v2/contracts/oft/interfaces/IOFT.sol\";\nimport { MessagingFee, MessagingReceipt } from \"@layerzerolabs/lz-evm-oapp-v2/contracts/oft/OFTCore.sol\";\nimport { MessagingReceipt } from \"@layerzerolabs/lz-evm-oapp-v2/contracts/oapp/OAppSender.sol\";\nimport { OFTMsgCodec } from \"@layerzerolabs/lz-evm-oapp-v2/contracts/oft/libs/OFTMsgCodec.sol\";\n\nimport { FeeCollectorCore, SafeERC20, IERC20 } from \"./FeeCollectorCore.sol\";\n\n/// @title SideChainFeeCollector\n/// @author Cooper Labs\n/// @custom:contact security@cooperlabs.xyz\n/// @notice Handles the transfer of fee tokens to the MainFeeDistributor on the receiving chain.\ncontract SideChainFeeCollector is FeeCollectorCore {\n    using SafeERC20 for IERC20;\n    using OptionsBuilder for bytes;\n\n    /// @notice BridgeableToken round down amount under the BRIDGEABLE_CONVERSION_DECIMALS\n    uint256 private constant BRIDGEABLE_CONVERSION_DECIMALS = 1e12;\n\n    //-------------------------------------------\n    // Storage\n    //-------------------------------------------\n    /// @notice token bridgeableToken contract\n    IOFT public bridgeableToken;\n\n    /// @notice LayerZero Eid value of the receiving chain\n    uint32 public lzEidReceiver;\n\n    /// @notice Address of the wallet that will receive the fees on the receiving chain.\n    address public destinationReceiver;\n\n    //-------------------------------------------\n    // Events\n    //-------------------------------------------\n\n    /// @notice Emitted when the fee token is released.\n    event FeeReleased(address caller, uint256 amountSent);\n\n    /// @notice Emitted when the destination receiver address is updated.\n    event DestinationReceiverUpdated(address newDestinationReceiver);\n\n    /// @notice Emitted when the bridgeable token is updated.\n    event BridgeableTokenUpdated(address newBridgeableToken);\n\n    //-------------------------------------------\n    // Constructor\n    //-------------------------------------------\n\n    ///@notice SideChainFeeCollector constructor.\n    ///@param _accessManager address of the AccessManager contract.\n    ///@param _lzEidReceiver LayerZero Eid value of the receiving chain.\n    ///@param _destinationReceiver address of the fee receiver on the destination chain.\n    ///@param _bridgeableToken address of the bridgeable token.\n    ///@param _feeToken address of the fee token.\n    constructor(\n        address _accessManager,\n        uint32 _lzEidReceiver,\n        address _bridgeableToken,\n        address _destinationReceiver,\n        address _feeToken\n    )\n        FeeCollectorCore(_accessManager, _feeToken)\n    {\n        destinationReceiver = _destinationReceiver;\n        bridgeableToken = IOFT(_bridgeableToken);\n        lzEidReceiver = _lzEidReceiver;\n    }\n\n    //-------------------------------------------\n    // AccessManaged functions\n    //-------------------------------------------\n\n    /// @notice Release the fee token to the MainFeeDistributor on the receiving chain.\n    /// @param _options Options to be passed to the bridgeable token.\n    /// @return amountSent The amount of fee token that has been bridged.\n    function release(bytes memory _options)\n        external\n        payable\n        nonReentrant\n        whenNotPaused\n        restricted\n        returns (uint256 amountSent)\n    {\n        amountSent = _calcBridgeableAmount();\n        if (amountSent == 0) {\n            revert NothingToRelease();\n        }\n        SendParam memory sendParam = SendParam(\n            lzEidReceiver,\n            OFTMsgCodec.addressToBytes32(destinationReceiver),\n            amountSent,\n            amountSent,\n            _options,\n            abi.encode(true),\n            \"\"\n        );\n\n        feeToken.approve(address(bridgeableToken), amountSent);\n        emit FeeReleased(msg.sender, amountSent);\n        bridgeableToken.send{ value: msg.value }(sendParam, MessagingFee(msg.value, 0), payable(msg.sender));\n    }\n\n    /// @notice Update the destination receiver address.\n    /// @param _newDestinationReceiver The new destination receiver address.\n    function updateDestinationReceiver(address _newDestinationReceiver) external restricted {\n        destinationReceiver = _newDestinationReceiver;\n        emit DestinationReceiverUpdated(_newDestinationReceiver);\n    }\n\n    /// @notice Update the bridgeable token.\n    /// @param _newBridgeableToken The new bridgeable token address.\n    function updateBridgeableToken(address _newBridgeableToken) external restricted {\n        bridgeableToken = IOFT(_newBridgeableToken);\n        emit BridgeableTokenUpdated(_newBridgeableToken);\n    }\n\n    //-------------------------------------------\n    // Internal/Private functions\n    //-------------------------------------------\n\n    /// @notice Calculate the amount of fee token that can be bridged\n    /// @dev BridgeableToken contract remove dust under BRIDGEABLE_CONVERSION_DECIMALS\n    /// @return The amount of fee token that will be bridged\n    function _calcBridgeableAmount() private view returns (uint256) {\n        uint256 feeTokenBalance = feeToken.balanceOf(address(this));\n        return (feeTokenBalance / BRIDGEABLE_CONVERSION_DECIMALS) * BRIDGEABLE_CONVERSION_DECIMALS;\n    }\n}\n"
     }
 }
