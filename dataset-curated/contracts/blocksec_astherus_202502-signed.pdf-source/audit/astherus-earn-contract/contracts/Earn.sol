@@ -10,13 +10,10 @@ import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlEnumerableUpgradeable.sol";
 import "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
-import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
-import "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 
 import {ZERO, ONE, UC, uc, into} from "unchecked-counter/src/UC.sol";
 import "./interface/IAss.sol";
 import "./interface/IWithdrawVault.sol";
-import "@openzeppelin/contracts/utils/math/Math.sol";
 
 
 contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgradeable, UUPSUpgradeable, ReentrancyGuardUpgradeable {
@@ -25,12 +22,9 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
     bytes32 public constant PAUSE_ROLE = keccak256("PAUSE_ROLE");
     bytes32 public constant BOT_ROLE = keccak256("BOT_ROLE");
 
-    // denominator
-    uint256 public constant DENOMINATOR = 100000;
 
     using Address for address payable;
     using SafeERC20 for IERC20;
-    using SignatureChecker for address;
 
     event AddToken(address indexed assTokenAddress, address indexed sourceTokenAddress);
     event UpdateDepositEnabled(address indexed assTokenAddress, bool oldDepositEnabled, bool newDepositEnabled);
@@ -46,9 +40,6 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
     event ClaimWithdraw(address indexed sender, address indexed assTokenAddress, address indexed sourceTokenAddress, uint256 assTokenAmount, uint256 sourceTokenAmount, uint256 requestWithdrawNo);
     event AddEmergencyWithdrawWhitelist(address indexed sender, address indexed assTokenAddress, address indexed user);
     event RemoveEmergencyWithdrawWhitelist(address indexed sender, address indexed assTokenAddress, address indexed user);
-    event UpdateExchangeRateDeviation(address indexed assTokenAddress, uint256 oldExchangeRateDeviation, uint256 newExchangeRateDeviation);
-    event UpdateExchangeRateLimit(address indexed assTokenAddress, uint256 oldExchangeRateLimit, uint256 newExchangeRateLimit);
-    event NewSigner(address oldSigner, address newSigner);
 
 
     struct Token {
@@ -66,15 +57,6 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
         bool emergencyWithdrawEnabled;
     }
 
-    struct TokenEx {
-        address assTokenAddress;
-        //percentage (100_000 = 100%)
-        uint256 exchangeRateDeviation;
-        uint256 exchangeRateLimit;
-        uint256 exchangeRateCursor;
-        uint256 exchangeRateCount;
-    }
-
     struct ExchangeRateInfo {
         address assTokenAddress;
         uint256 assToSourceExchangeRate;
@@ -83,7 +65,6 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
 
     struct DistributeWithdrawInfo {
         address assTokenAddress;
-        // reserve,not used yet
         uint256 sourceTokenAmount;
         uint256 requestWithdrawNo;
         address receipt;
@@ -110,8 +91,6 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
     mapping(address => mapping(address => uint)) public emergencyWithdrawWhitelist;
 
     uint256 public requestWithdrawMaxNo;
-    mapping(address => TokenEx) public supportAssTokenEx;
-    address public signer;
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor(address nativeWrapped, address timelockAddress, address withdrawVault) {
@@ -125,7 +104,7 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
         _disableInitializers();
     }
 
-    modifier onlyTimelock() {
+    modifier onlyTImelock() {
         require(msg.sender == TIMELOCK_ADDRESS, "only timelock");
         _;
     }
@@ -145,11 +124,11 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
         _pause();
     }
 
-    function unpause() external onlyRole(ADMIN_ROLE) {
+    function unpause() external onlyRole(PAUSE_ROLE) {
         _unpause();
     }
 
-    function _authorizeUpgrade(address newImplementation) internal onlyTimelock override {}
+    function _authorizeUpgrade(address newImplementation) internal onlyTImelock override {}
 
     function addToken(
         address assTokenAddress,
@@ -170,8 +149,6 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
         Token storage token = supportAssToken[assTokenAddress];
         require(token.assTokenAddress == address(0), "duplicate add");
         require(supportSourceToken[sourceTokenAddress] == address(0), "duplicate add");
-        // exchangeRate expired timestamp
-        require(exchangeRateExpiredTimestamp > block.timestamp, "exchangeRateExpiredTimestamp expired");
 
         token.assTokenAddress = assTokenAddress;
         token.sourceTokenAddress = sourceTokenAddress;
@@ -309,7 +286,7 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
 
         //assToSourceExchangeRate=token.assToSourceExchangeRate # XXX amount/(assXXX total supply)
         //assXXXAmount=1/(assToSourceExchangeRate/1e8) * amountIn/(10 ** token.sourceTokenDecimals) * 1e18
-        uint256 assXXXAmount = Math.mulDiv(amountIn, 1e26, (token.assToSourceExchangeRate * (10 ** token.sourceTokenDecimals)));
+        uint256 assXXXAmount = amountIn * 1e26 / (token.assToSourceExchangeRate * (10 ** token.sourceTokenDecimals));
 
         IAss(assTokenAddress).mint(msg.sender, assXXXAmount);
         emit MintAssXXX(msg.sender, sourceTokenAddress, token.assTokenAddress, amountIn, assXXXAmount, token.assToSourceExchangeRate);
@@ -329,37 +306,13 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
         }
     }
 
-    function uploadExchangeRate(bytes calldata message, bytes calldata signature) external nonReentrant onlyRole(BOT_ROLE) {
-        require(signer.isValidSignatureNow(MessageHashUtils.toEthSignedMessageHash(keccak256(message)), signature), "only accept signer signed message");
-        (ExchangeRateInfo[] memory exchangeRateInfoList,uint256 deadLine,uint256 chainId) = abi.decode(message, (ExchangeRateInfo[], uint256, uint256));
-        require(block.timestamp < deadLine, "already passed deadLine");
-        require(block.chainid == chainId, "invalid chainId");
-
+    function uploadExchangeRate(ExchangeRateInfo[] calldata exchangeRateInfoList) external nonReentrant onlyRole(BOT_ROLE) {
         uint256 length = exchangeRateInfoList.length;
         for (UC i = ZERO; i < uc(length); i = i + ONE) {
-            ExchangeRateInfo memory exchangeRateInfo = exchangeRateInfoList[i.into()];
+            ExchangeRateInfo calldata exchangeRateInfo = exchangeRateInfoList[i.into()];
 
             Token storage token = supportAssToken[exchangeRateInfo.assTokenAddress];
             require(token.assTokenAddress != address(0), "not exist");
-            // exchangeRate expired timestamp
-            require(exchangeRateInfo.exchangeRateExpiredTimestamp > block.timestamp, "exchangeRateExpiredTimestamp expired");
-
-            uint256 cursor = block.timestamp / 1 days;
-            TokenEx storage tokenEx = supportAssTokenEx[exchangeRateInfo.assTokenAddress];
-            if (tokenEx.exchangeRateCursor == cursor) {
-                require(tokenEx.exchangeRateCount < tokenEx.exchangeRateLimit, "exceeds maximum limit");
-                tokenEx.exchangeRateCount += 1;
-            } else {
-                tokenEx.exchangeRateCount = 1;
-                tokenEx.exchangeRateCursor = cursor;
-            }
-
-            uint256 diff = exchangeRateInfo.assToSourceExchangeRate > token.assToSourceExchangeRate ? (exchangeRateInfo.assToSourceExchangeRate - token.assToSourceExchangeRate)
-                : (token.assToSourceExchangeRate - exchangeRateInfo.assToSourceExchangeRate);
-
-            uint256 deviation = Math.mulDiv(diff, DENOMINATOR, token.assToSourceExchangeRate);
-
-            require(deviation <= tokenEx.exchangeRateDeviation, "exceeded maximum deviation");
 
             token.assToSourceExchangeRate = exchangeRateInfo.assToSourceExchangeRate;
             token.exchangeRateExpiredTimestamp = exchangeRateInfo.exchangeRateExpiredTimestamp;
@@ -376,7 +329,7 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
     }
 
     function _doRequestWithdraw(address assTokenAddress, uint256 assTokenAmount, bool emergency) private {
-        require(assTokenAddress != address(0), "assTokenAddress cannot be a zero address");
+        require(assTokenAddress != address(0), "sourceTokenAddress cannot be a zero address");
         require(assTokenAmount > 0, "invalid amount");
 
         Token storage token = supportAssToken[assTokenAddress];
@@ -421,9 +374,7 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
             require(requestWithdrawInfo.canClaimWithdraw == false, "can not claim");
             require(requestWithdrawInfo.receipt == distributeWithdrawInfo.receipt, "unmatched request");
 
-            //sourceTokenAmount=(assToSourceExchangeRate/1e8) * (assTokenAmount/1e18)*(10 ** token.sourceTokenDecimals)
-            uint256 sourceTokenAmount = Math.mulDiv(requestWithdrawInfo.assTokenAmount, (10 ** token.sourceTokenDecimals) * token.assToSourceExchangeRate, 1e26);
-            requestWithdrawInfo.sourceTokenAmount = sourceTokenAmount;
+            requestWithdrawInfo.sourceTokenAmount = distributeWithdrawInfo.sourceTokenAmount;
             requestWithdrawInfo.canClaimWithdraw = true;
 
             IAss(token.assTokenAddress).burn(address(this), requestWithdrawInfo.assTokenAmount);
@@ -504,55 +455,5 @@ contract Earn is Initializable, PausableUpgradeable, AccessControlEnumerableUpgr
         } else {
             IWithdrawVault(WITHDRAW_VAULT).transferNative(receipt, amount);
         }
-    }
-
-    function updateExchangeRateDeviation(address assTokenAddress, uint256 exchangeRateDeviation) external onlyRole(ADMIN_ROLE) {
-        require(assTokenAddress != address(0), "assTokenAddress cannot be a zero address");
-        require(exchangeRateDeviation <= DENOMINATOR, "invalid max exchange rate deviation");
-
-        Token storage token = supportAssToken[assTokenAddress];
-        require(token.assTokenAddress != address(0), "not exist");
-
-        TokenEx storage tokenEx = supportAssTokenEx[assTokenAddress];
-        if (tokenEx.assTokenAddress != assTokenAddress) {
-            tokenEx.assTokenAddress = assTokenAddress;
-        }
-
-        require(tokenEx.exchangeRateDeviation != exchangeRateDeviation, "newExchangeRateDeviation can not be equal oldExchangeRateDeviation");
-
-        uint256 oldExchangeRateDeviation = tokenEx.exchangeRateDeviation;
-        tokenEx.exchangeRateDeviation = exchangeRateDeviation;
-
-        emit UpdateExchangeRateDeviation(assTokenAddress, oldExchangeRateDeviation, tokenEx.exchangeRateDeviation);
-    }
-
-    function updateExchangeRateLimit(address assTokenAddress, uint256 exchangeRateLimit) external onlyRole(ADMIN_ROLE) {
-        require(assTokenAddress != address(0), "assTokenAddress cannot be a zero address");
-        require(exchangeRateLimit > 0, "must be greater than 0");
-
-        Token storage token = supportAssToken[assTokenAddress];
-        require(token.assTokenAddress != address(0), "not exist");
-
-        TokenEx storage tokenEx = supportAssTokenEx[assTokenAddress];
-        if (tokenEx.assTokenAddress != assTokenAddress) {
-            tokenEx.assTokenAddress = assTokenAddress;
-        }
-
-        require(tokenEx.exchangeRateLimit != exchangeRateLimit, "newExchangeRateLimit can not be equal oldExchangeRateLimit");
-
-        uint256 oldExchangeRateLimit = tokenEx.exchangeRateLimit;
-        tokenEx.exchangeRateLimit = exchangeRateLimit;
-
-        emit UpdateExchangeRateLimit(assTokenAddress, oldExchangeRateLimit, tokenEx.exchangeRateLimit);
-    }
-
-    function updateSigner(address newSigner) external onlyRole(ADMIN_ROLE) {
-        require(newSigner != address(0), "newSigner cannot be a zero address");
-        require(newSigner != signer, "newSigner can not be equal oldSigner");
-
-        address oldSigner = signer;
-        signer = newSigner;
-
-        emit NewSigner(oldSigner, signer);
     }
 }

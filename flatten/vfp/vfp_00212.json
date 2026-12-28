@@ -1,32 +1,96 @@
 {
     "vfp_id": "vfp_00212",
-    "project_name": "cantina_steakhouse_nov2025.pdf",
+    "project_name": "Enjoyoors EVM Vaults Security Audit Report.pdf",
     "findings": [
         {
-            "id": 21,
+            "id": 0,
             "category": {
                 "1": [
-                    "CWE-707"
+                    "CWE-691"
                 ],
                 "2": [
-                    "CWE-20"
-                ],
-                "3": [
-                    "CWE-1288"
+                    "CWE-1265"
                 ]
             },
-            "title": "Factory mapping can be overwritten",
-            "description": "The BoxAdapterFactory allows overwriting the boxAdapter mapping for existing vault-box pairs. While this does not affect on-chain authorization (governance uses vault.addAdapter), it can mislead off-chain tooling that relies on the factory as a source of truth. The root cause is lack of overwrite protection. The impact is informational inconsistency, potentially causing operational confusion or errors in external systems.\n",
-            "severity": "Informational",
+            "title": "Reentrancy Vulnerability in _claimWithdrawal Function",
+            "description": "A reentrancy vulnerability exists in the _claimWithdrawal function of the EnjoyoorsVaultWithdrawals contract. The root cause is the lack of a reentrancy guard, which allows malicious contracts—particularly ERC777 tokens with callback functionality—to re-enter the function before the state is updated. An attacker could exploit this by crafting a malicious token contract that recursively calls _claimWithdrawal during a withdrawal, draining the contract of all withdrawable funds. This leads to a direct loss of user funds, which is why the issue is classified as Critical.\n",
+            "severity": "Critical",
             "location": [
-                "BoxAdapterFactory.sol#L18-L25"
+                "EnjoyoorsVaultWithdrawals.sol::_claimWithdrawal"
             ],
             "files": [
-                "box/src/factories/BoxAdapterFactory.sol"
+                "efbc1b269e0f84c631437156a6fa878d51935822/enjoyoors-evm-contracts/contracts/vault/actions/EnjoyoorsVaultWithdrawals.sol"
+            ]
+        },
+        {
+            "id": 4,
+            "category": {
+                "1": [
+                    "CWE-691"
+                ],
+                "2": [
+                    "CWE-670"
+                ]
+            },
+            "title": "Lack of Return Value Verification in _claimWithdrawal",
+            "description": "MixBytes raised a concern about return-value handling in _claimWithdrawal. At the audited commit, canClaimWithdrawal declares no return value in either the interface or the implementation. The client addressed the naming ambiguity by renaming the method to verifyWithdrawalApproved in commit 1bdf6b3.\n",
+            "severity": "Low",
+            "location": [
+                "EnjoyoorsVaultWithdrawals.sol::_claimWithdrawal"
+            ],
+            "files": [
+                "efbc1b269e0f84c631437156a6fa878d51935822/enjoyoors-evm-contracts/contracts/vault/actions/EnjoyoorsVaultWithdrawals.sol",
+                "efbc1b269e0f84c631437156a6fa878d51935822/enjoyoors-evm-contracts/contracts/vault/EnjoyoorsWithdrawalApprover.sol",
+                "efbc1b269e0f84c631437156a6fa878d51935822/enjoyoors-evm-contracts/contracts/interfaces/IEnjoyoorsWithdrawalApprover.sol"
+            ]
+        },
+        {
+            "id": 5,
+            "category": {
+                "1": [
+                    "CWE-710"
+                ],
+                "2": [
+                    "CWE-1076"
+                ],
+                "3": [
+                    "CWE-1078"
+                ]
+            },
+            "title": "Misleading Variable Name in Withdrawal Approver Contract",
+            "description": "The state variable withdrawalPeriodSeconds in the EnjoyoorsWithdrawalApprover contract is inaccurately named, as it represents a mandatory waiting time (unlocking delay) before a withdrawal can be claimed, not a recurring period. This misnaming could confuse developers during maintenance or audits, potentially leading to logic errors. However, since the variable's purpose is documented in comments and the code functions correctly, there is no direct security or functional impact. This is purely a code clarity issue, justifying a Low severity classification.\n",
+            "severity": "Low",
+            "location": [
+                "EnjoyoorsWithdrawalApprover.sol::withdrawalPeriodSeconds"
+            ],
+            "files": [
+                "efbc1b269e0f84c631437156a6fa878d51935822/enjoyoors-evm-contracts/contracts/vault/EnjoyoorsWithdrawalApprover.sol"
+            ]
+        },
+        {
+            "id": 6,
+            "category": {
+                "1": [
+                    "CWE-664"
+                ],
+                "2": [
+                    "CWE-372"
+                ]
+            },
+            "title": "vaultWithdrawalClaimable() Does Not Check WithdrawalRequest.claimed Flag",
+            "description": "The vaultWithdrawalClaimable function in the EnjoyoorsWithdrawalApprover contract returns true even if the withdrawal has already been claimed (i.e., the claimed flag in WithdrawalRequest is true). This incorrect behavior could mislead external systems or frontends into believing a withdrawal is still available when it is not. While this does not allow double claims or fund loss due to on-chain safeguards, it may cause user confusion or incorrect UI states. The issue was addressed by renaming the function to isWithdrawalApproved, but the original logic flaw remains a minor consistency issue, hence the Low severity.\n",
+            "severity": "Low",
+            "location": [
+                "EnjoyoorsWithdrawalApprover.sol::vaultWithdrawalClaimable"
+            ],
+            "files": [
+                "efbc1b269e0f84c631437156a6fa878d51935822/enjoyoors-evm-contracts/contracts/vault/EnjoyoorsWithdrawalApprover.sol"
             ]
         }
     ],
     "affected_files": {
-        "BoxAdapterFactory.sol": "// SPDX-License-Identifier: GPL-2.0-or-later\n// Copyright (c) 2025 Morpho Association, Steakhouse Financial\npragma solidity 0.8.28;\n\nimport {BoxAdapter} from \"./../BoxAdapter.sol\";\nimport {IBox} from \"./../interfaces/IBox.sol\";\nimport {IBoxAdapter} from \"./../interfaces/IBoxAdapter.sol\";\nimport {IBoxAdapterFactory} from \"./../interfaces/IBoxAdapterFactory.sol\";\n\ncontract BoxAdapterFactory is IBoxAdapterFactory {\n    /* STORAGE */\n\n    mapping(address parentVault => mapping(IBox box => IBoxAdapter)) public boxAdapter;\n    mapping(address account => bool) public isBoxAdapter;\n\n    /* FUNCTIONS */\n\n    /// @dev Returns the address of the deployed BoxAdapter.\n    function createBoxAdapter(address parentVault, IBox box) external returns (IBoxAdapter) {\n        BoxAdapter _boxAdapter = new BoxAdapter(parentVault, box);\n        boxAdapter[parentVault][box] = _boxAdapter;\n        isBoxAdapter[address(_boxAdapter)] = true;\n        emit CreateBoxAdapter(parentVault, address(box), _boxAdapter);\n        return _boxAdapter;\n    }\n}\n"
+        "EnjoyoorsWithdrawalApprover.sol": "// SPDX-License-Identifier: BUSL-1.1\npragma solidity =0.8.26;\n\nimport '@openzeppelin/contracts/access/AccessControl.sol';\n\nimport '../interfaces/IEnjoyoorsVault.sol';\nimport '../interfaces/IEnjoyoorsWithdrawalApprover.sol';\nimport '../libraries/Asserts.sol';\n\n/// @title Contract for withdrawals approvals and verifications\ncontract EnjoyoorsWithdrawalApprover is IEnjoyoorsWithdrawalApprover, AccessControl {\n  /// @notice Hash of role with changing contract params rights\n  bytes32 public constant SETUP_ROLE = keccak256('SETUP_ROLE');\n\n  /**\n   * @notice Emitted in `changeWithdrawalPeriod` call\n   * @param _old `withdrawalPeriodSeconds` value before the call\n   * @param _new `withdrawalPeriodSeconds` value after the call\n   */\n  event WithdrawalPeriodChanged(uint256 _old, uint256 _new);\n\n  /// @notice Revert reason if an attempt to set `withdrawalPeriodSeconds` to current value occurs\n  error SameWithdrawalPeriod();\n\n  /// @notice Minimal amount of time that should pass between submitting and claiming withdrawal requests\n  uint256 public withdrawalPeriodSeconds;\n\n  /**\n   * @notice Sets `withdrawalPeriodSeconds` and grants `DEFAULT_ADMIN_ROLE` to deployer\n   * @param _withdrawalPeriodSeconds Value for `withdrawalPeriodSeconds` storage\n   */\n  constructor(uint256 _withdrawalPeriodSeconds) {\n    withdrawalPeriodSeconds = _withdrawalPeriodSeconds;\n    _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);\n  }\n\n  /**\n   * @inheritdoc IEnjoyoorsWithdrawalApprover\n   * @dev `approverData` param is not used in this implementation\n   */\n  function canClaimWithdrawal(uint256 requestId, bytes calldata) external view {\n    if (!_canClaimWithdrawal(msg.sender, requestId)) revert NotApproved(requestId);\n  }\n\n  /**\n   * @return If request with `requestId` in `enjoyoorsVault` can be claimed right now\n   * @param enjoyoorsVault Address of Enjoyoors project vault to get withdrawal request from\n   * @param requestId Id of request\n   */\n  function vaultWithdrawalClaimable(\n    address enjoyoorsVault,\n    uint256 requestId,\n    bytes calldata\n  ) external view returns (bool) {\n    return _canClaimWithdrawal(enjoyoorsVault, requestId);\n  }\n\n  /**\n   * @notice Requires `SETUP_ROLE` rights. Changes `withdrawalPeriodSeconds` storage value\n   * @param newWithdrawalPeriod New value for `withdrawalPeriodSeconds` storage\n   */\n  function changeWithdrawalPeriod(uint256 newWithdrawalPeriod) external onlyRole(SETUP_ROLE) {\n    uint256 oldWithdrawalPeriod = withdrawalPeriodSeconds;\n    if (oldWithdrawalPeriod == newWithdrawalPeriod) revert SameWithdrawalPeriod();\n\n    withdrawalPeriodSeconds = newWithdrawalPeriod;\n    emit WithdrawalPeriodChanged(oldWithdrawalPeriod, newWithdrawalPeriod);\n  }\n\n  /**\n   * @notice Internal method for withdrawal requests verification\n   * @dev Checks that request exists (its timestamp is not 0) and required time has passed since request submission\n   * @param enjoyoorsVault Address of Enjoyoors project vault to get withdrawal request from\n   * @param requestId Id of request\n   * @return If request with `requestId` in `enjoyoorsVault` can be claimed right now\n   */\n  function _canClaimWithdrawal(address enjoyoorsVault, uint256 requestId) internal view returns (bool) {\n    IEnjoyoorsVault.WithdrawalRequest memory request = IEnjoyoorsVault(enjoyoorsVault).getWithdrawalRequestById(\n      requestId\n    );\n\n    return request.timestamp != 0 && request.timestamp + withdrawalPeriodSeconds <= block.timestamp;\n  }\n}\n",
+        "EnjoyoorsVaultWithdrawals.sol": "// SPDX-License-Identifier: BUSL-1.1\npragma solidity =0.8.26;\n\nimport '@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol';\n\nimport '../access/Access.sol';\nimport '../../libraries/Asserts.sol';\n\n/// @title Abstract contract with Enjoyoors vaults withdrawal requests and claims functionality\nabstract contract EnjoyoorsVaultWithdrawals is Access {\n  using SafeERC20 for IERC20;\n  using Asserts for uint256;\n\n  /**\n   * @notice Emitted in case of successful withdrawal request submission\n   * @param token Token, requested for withdrawal\n   * @param user User who requested withdrawal\n   * @param requestId Id of submitted request\n   * @param amount Amount of `token` requested for withdrawal\n   */\n  event WithdrawalRequested(address indexed token, address indexed user, uint256 indexed requestId, uint256 amount);\n  /**\n   * @notice Emitted in case of successful withdrawal request submission\n   * @param requestId Id of claimed request\n   * @param amount Amount of `token` claimed\n   */\n  event WithdrawalClaimed(uint256 indexed requestId, uint256 amount);\n\n  /**\n   * @notice Revert reason if user has less supply than requested for withdrawal\n   * @param userSupply User supply of withdrawal token\n   */\n  error NotEnoughUserSupply(uint256 userSupply);\n  /**\n   * @notice Revert reason if an attempt to claim non-existent withdrawal request occurs\n   * @param lastRequestId Most recent withdrawal request id\n   */\n  error WrongWithdrawalRequestId(uint256 lastRequestId);\n  /// @notice Revert reason if an attempt of withdrawal double claim occurs\n  error AlreadyClaimed();\n\n  /// @notice Most recent withdrawal request id\n  uint256 public lastRequestId;\n  /// @notice Mapping with all withdrawal requests\n  mapping(uint256 requestId => WithdrawalRequest) withdrawalRequests;\n\n  /**\n   * @notice Internal method with withdrawal requests implementation\n   * @param token Address of vault-listed token\n   * @param amount Amount of `token` to withdraw\n   * @return requestId Id of this request if successful\n   */\n  function _requestWithdrawal(\n    address token,\n    uint256 amount\n  ) internal onlyWhitelistedToken(token) whenWithdrawalsNotPaused(token) returns (uint256 requestId) {\n    amount.assertNotZeroAmount();\n\n    uint256 _userSupply = userSupply[token][msg.sender];\n    if (_userSupply < amount) revert NotEnoughUserSupply(_userSupply);\n\n    WithdrawalRequest memory request = WithdrawalRequest({\n      amount: amount,\n      token: token,\n      user: msg.sender,\n      timestamp: uint184(block.timestamp),\n      claimed: false\n    });\n    requestId = ++lastRequestId;\n    withdrawalRequests[requestId] = request;\n\n    totalSupply[token] -= amount;\n    userSupply[token][msg.sender] -= amount;\n\n    emit WithdrawalRequested(token, msg.sender, requestId, amount);\n  }\n\n  /**\n   * @notice Internal method with withdrawal claiming implementation\n   * @param requestId Id of a request to claim\n   * @param approverData Data used by`withdrawalApprover` in a verification process\n   * @return token Claimed token address\n   * @return amount Claimed `token` amount\n   */\n  function _claimWithdrawal(\n    uint256 requestId,\n    bytes calldata approverData\n  ) internal returns (address token, uint256 amount) {\n    WithdrawalRequest storage request = withdrawalRequests[requestId];\n\n    token = request.token;\n    _whenClaimsNotPaused(token);\n\n    amount = request.amount;\n    if (amount == 0) revert WrongWithdrawalRequestId(lastRequestId);\n    if (request.claimed) revert AlreadyClaimed();\n\n    withdrawalApprover.canClaimWithdrawal(requestId, approverData);\n\n    IERC20(token).safeTransfer(request.user, amount);\n\n    request.claimed = true;\n    supplyTillLimit[token] += amount;\n\n    emit WithdrawalClaimed(requestId, amount);\n  }\n\n  /// @inheritdoc IEnjoyoorsVault\n  function getWithdrawalRequestById(uint256 requestId) external view returns (WithdrawalRequest memory) {\n    return withdrawalRequests[requestId];\n  }\n}\n",
+        "IEnjoyoorsWithdrawalApprover.sol": "// SPDX-License-Identifier: GPL-3.0-or-later\npragma solidity =0.8.26;\n\n/// @title Interface of a contract which is called in `IEnjoyoorsVault.claimWithdrawal` for verification\ninterface IEnjoyoorsWithdrawalApprover {\n  /**\n   * @notice Revert reason if there was an attempt to claim not approved withdrawal\n   * @param requestId Id of not approved withdrawal request which caused revert\n   */\n  error NotApproved(uint256 requestId);\n\n  /**\n   * @notice Method for withdrawal verification in `IEnjoyoorsVault.claimWithdrawal`\n   * @dev Reverts with `NotApproved` if withdrawal is not yet approved\n   * @param requestId Id of withdrawal request to be verified\n   * @param approverData Extra data used in verification process\n   */\n  function canClaimWithdrawal(uint256 requestId, bytes calldata approverData) external view;\n}\n"
     }
 }

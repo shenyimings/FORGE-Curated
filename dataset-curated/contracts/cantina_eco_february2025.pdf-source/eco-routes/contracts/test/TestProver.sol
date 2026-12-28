@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
-import {BaseProver} from "../prover/BaseProver.sol";
+import "../prover/BaseProver.sol";
 
 contract TestProver is BaseProver {
     function version() external pure returns (string memory) {
-        return "1.8.14-e2c12e7";
+        return "1.7.10-6d4471d";
     }
 
     function addProvenIntent(bytes32 _hash, address _claimant) public {

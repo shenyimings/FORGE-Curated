@@ -108,11 +108,11 @@ FORGE-Curated/
 | --- | --- |
 | **Total Audit Reports Processed** | 323 |
 | **Reports with Accessible Source Code** | 208 |
-| **Total Projects** | 253 |
+| **Total Projects** | 255 |
 | **Total Findings** | 2,489 |
-| **Total Solidity Files** | 29,163 |
-| **Total Lines of Code (LoC)** | 4,743,831 |
-| **Avg. LoC per Project** | ~18,750 |
+| **Total Solidity Files** | 29,390 |
+| **Total Lines of Code (LoC)** | 4,768,396 |
+| **Avg. LoC per Project** | ~18,700 |
 | **Avg. Files per Project** | ~115 |
 | **Solidity Version Distribution** | --- |
 | ^0.8 | 198 |
@@ -136,8 +136,8 @@ FORGE-Curated/
 
 | Metric | Value |
 | --- | --- |
-| **Total Vulnerability-File Pairs (VFPs)** | 621 |
-| **High-Impact VFPs (Medium/High/Critical)** | 306 |
+| **Total Vulnerability-File Pairs (VFPs)** | 618 |
+| **High-Impact VFPs (Medium/High/Critical)** | 309 |
 
 > [!NOTE]
 > Many to-many relationship between findings and files, so the number of VFPs is less than total findings.
@@ -238,7 +238,7 @@ class VulnerabilityFilePair(BaseModel):
 ## Important Notes
 
 
-* **Commit Checkout:** The submodules in this repository are not automatically checked out to the audited commit. To work with the specific version of the code that was audited, you must manually (or use the Git python module) `checkout` the `commit_id` provided in the project's metadata.
+* **Commit checkout** — For paths listed in [.gitmodules](.gitmodules), run `git submodule update --init -- "<path>"` from the repository root using the exact submodule path. This checks out the pinned revision. Some historical paths have no verified public mapping. For those, consult the report metadata and check the repository layout before placing any files.
 * For some projects, the commit ID referenced in the audit report is no longer part of the main repository tree. While these commits are still accessible on GitHub, they have been manually downloaded for this dataset and therefore do not contain `.git` metadata.
 * In rare cases where the exact commit ID from the audit was deleted or unavailable, we have selected the nearest available commit preceding it.
 
@@ -295,7 +295,7 @@ Refer to the [scripts/](scripts/) directory for examples on how to load and proc
 
 ### Q: Are there similar datasets for other ecosystems?
 
-**A:** Yes, stay tuned!
+**A:** Yes! For the Solana ecosystem, check out [FORGE-S](https://github.com/shenyimings/FORGE-S-Artifacts), our companion dataset for Solana smart contract vulnerabilities.
 
 ### Q: Are there plans to build exploitation environments for dynamic LLM evaluation and post-training?
 

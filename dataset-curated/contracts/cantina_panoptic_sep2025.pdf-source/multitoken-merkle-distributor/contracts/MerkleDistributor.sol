@@ -24,7 +24,7 @@ contract MerkleDistributor is IMultiTokenMerkleDistributor {
     address public immutable admin;
     uint256 public immutable withdrawableAt;
 
-    constructor(bytes32 merkleRoot_, address[] memory tokens_, uint256 withdrawableAt_, address admin_) {
+    constructor(bytes32 merkleRoot_, address[] memory tokens_, uint256 withdrawableAt_) {
         merkleRoot = merkleRoot_;
 
         for (uint256 i = 0; i < tokens_.length; i++) {
@@ -34,7 +34,7 @@ contract MerkleDistributor is IMultiTokenMerkleDistributor {
             }
         }
 
-        admin = admin_;
+        admin = msg.sender;
         withdrawableAt = withdrawableAt_;
     }
 
@@ -65,11 +65,10 @@ contract MerkleDistributor is IMultiTokenMerkleDistributor {
     ) public virtual override {
         if (isClaimed(index)) revert AlreadyClaimed();
         if (tokens.length != amounts.length) revert TokensAmountsMismatch();
-        require(msg.sender == account, "Only the claim owner may execute their claim");
 
         // Verify the merkle proof with the new leaf structure
         bytes32 node = keccak256(abi.encodePacked(index, account, tokens, amounts));
-        if (!MerkleProof.verifyCalldata(merkleProof, merkleRoot, node)) revert InvalidProof();
+        if (!MerkleProof.verify(merkleProof, merkleRoot, node)) revert InvalidProof();
 
         // Mark it claimed and send the token.
         _setClaimed(index);

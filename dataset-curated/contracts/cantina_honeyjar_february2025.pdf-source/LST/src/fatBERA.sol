@@ -36,14 +36,11 @@ contract fatBERA is
     error ExceedsPrincipal();
     error ZeroRewards();
     error ExceedsMaxDeposits();
+    error InvalidMaxDeposits();
     error ExceedsAvailableRewards();
     error InvalidToken();
     error ZeroShares();
     error ExceedsMaxRewardsTokens();
-    error RewardsDurationNotSet();
-    error RewardPeriodStillActive();
-    error ZeroRewardDuration();
-    error CannotDepositToVault();
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
     /*                          STRUCTS                           */
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
@@ -81,8 +78,7 @@ contract fatBERA is
     uint256 public MAX_REWARDS_TOKENS;
 
     bytes32 public constant REWARD_NOTIFIER_ROLE = keccak256("REWARD_NOTIFIER_ROLE");
-    bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
-
+    
     mapping(address => uint256) public vaultedShares;
     mapping(address => bool) public isWhitelistedVault;
 
@@ -120,7 +116,6 @@ contract fatBERA is
         // Set up roles
         _grantRole(DEFAULT_ADMIN_ROLE, _owner);
         _grantRole(REWARD_NOTIFIER_ROLE, _owner);
-        _grantRole(PAUSER_ROLE, _owner);
 
         MAX_REWARDS_TOKENS = 10;
 
@@ -134,15 +129,15 @@ contract fatBERA is
 
     /**
      * @notice Pauses contract operations.
-     * @dev Can be called by accounts with PAUSER_ROLE for quick emergency response.
+     * @dev Only callable by admin.
      */
-    function pause() external onlyRole(PAUSER_ROLE) {
+    function pause() external onlyRole(DEFAULT_ADMIN_ROLE) {
         _pause();
     }
 
     /**
      * @notice Unpauses contract operations.
-     * @dev Only callable by admin after thorough review of the emergency situation.
+     * @dev Only callable by admin.
      */
     function unpause() external onlyRole(DEFAULT_ADMIN_ROLE) {
         _unpause();
@@ -156,7 +151,7 @@ contract fatBERA is
     function setMaxRewardsTokens(uint256 newMax) external onlyRole(DEFAULT_ADMIN_ROLE) {
         MAX_REWARDS_TOKENS = newMax;
     }
-
+    
     /**
      * @notice Withdraws the accumulated rounding losses for a specific reward token.
      * @param token The address of the reward token.
@@ -179,10 +174,11 @@ contract fatBERA is
     /**
      * @notice Updates the maximum deposit limit.
      * @param newMax The new maximum deposit limit.
-     * @dev If newMax is less than depositPrincipal, maxDeposits is set to depositPrincipal to halt deposits.
+     * @dev Reverts if newMax is less than the current deposit principal.
      */
     function setMaxDeposits(uint256 newMax) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        maxDeposits = newMax < depositPrincipal ? depositPrincipal : newMax;
+        if (newMax < depositPrincipal) revert InvalidMaxDeposits();
+        maxDeposits = newMax;
     }
 
     /**
@@ -192,7 +188,7 @@ contract fatBERA is
      * @dev Reverts if assets is zero or exceeds the deposit principal.
      */
     function withdrawPrincipal(uint256 assets, address receiver) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (assets == 0) revert ZeroPrincipal();
+        if (assets <= 0) revert ZeroPrincipal();
         if (assets > depositPrincipal) revert ExceedsPrincipal();
 
         depositPrincipal -= assets;
@@ -206,8 +202,8 @@ contract fatBERA is
      * @dev Updates reward rate and accumulates any rounding losses, ensuring exact division when reward period has ended.
      */
     function notifyRewardAmount(address token, uint256 rewardAmount) external onlyRole(REWARD_NOTIFIER_ROLE) {
-        if (rewardAmount == 0) revert ZeroRewards();
-        if (token == address(0) || token == address(this)) revert InvalidToken();
+        if (rewardAmount <= 0) revert ZeroRewards();
+        if (token == address(0)) revert InvalidToken();
 
         uint256 totalSharesCurrent = totalSupply();
         if (totalSharesCurrent == 0) revert ZeroShares();
@@ -224,7 +220,7 @@ contract fatBERA is
 
         RewardData storage data = rewardData[token];
         // Ensure rewards duration is set
-        if (data.rewardsDuration == 0) revert RewardsDurationNotSet();
+        require(data.rewardsDuration > 0, "Rewards duration not set");
 
         _updateReward(token);
 
@@ -252,21 +248,18 @@ contract fatBERA is
      */
     function setRewardsDuration(address token, uint256 duration) external onlyRole(DEFAULT_ADMIN_ROLE) {
         RewardData storage data = rewardData[token];
-        if (block.timestamp <= data.periodFinish) revert RewardPeriodStillActive();
-        if (duration == 0) revert ZeroRewardDuration();
+        require(block.timestamp > data.periodFinish, "Reward period still active");
+        require(duration > 0, "Reward duration must be non-zero");
         data.rewardsDuration = duration;
         emit RewardsDurationUpdated(token, duration);
     }
 
-    /**
+     /**
      * @dev Admin function to set a whitelisted vault address.
      * Vaults are considered external contracts that hold fatBERA and
      * should not accrue rewards.
      */
     function setWhitelistedVault(address vaultAddress, bool status) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (!isWhitelistedVault[vaultAddress]) {
-            _updateRewards(vaultAddress);
-        }
         isWhitelistedVault[vaultAddress] = status;
     }
 
@@ -330,7 +323,6 @@ contract fatBERA is
     function depositNative(address receiver) external payable nonReentrant returns (uint256) {
         if (msg.value == 0) revert ZeroPrincipal();
         if (msg.value > maxDeposit(receiver)) revert ExceedsMaxDeposits();
-        if (isWhitelistedVault[receiver]) revert CannotDepositToVault();
         _updateRewards(receiver);
 
         // Wrap native token
@@ -358,7 +350,6 @@ contract fatBERA is
      * @dev Overrides the parent deposit function and increments depositPrincipal.
      */
     function deposit(uint256 assets, address receiver) public virtual override returns (uint256) {
-        if (isWhitelistedVault[receiver]) revert CannotDepositToVault();
         _updateRewards(receiver);
 
         uint256 sharesMinted = super.deposit(assets, receiver);
@@ -375,7 +366,6 @@ contract fatBERA is
      * @dev Overrides the parent mint function and increments depositPrincipal.
      */
     function mint(uint256 shares, address receiver) public virtual override returns (uint256) {
-        if (isWhitelistedVault[receiver]) revert CannotDepositToVault();
         _updateRewards(receiver);
 
         uint256 assetsRequired = super.previewMint(shares);
@@ -404,11 +394,17 @@ contract fatBERA is
     /**
      * @notice Claims accrued rewards for all reward tokens.
      * @param receiver The address receiving the claimed rewards.
-     * @dev Iterates through all reward tokens and claims each one.
+     * @dev Iterates through all reward tokens, updates rewards, and transfers available rewards.
      */
-    function claimRewards(address receiver) public {
+    function claimRewards(address receiver) public nonReentrant {
         for (uint256 i = 0; i < rewardTokens.length; i++) {
-            claimRewards(rewardTokens[i], receiver);
+            _updateRewards(msg.sender, rewardTokens[i]);
+
+            uint256 reward = rewards[rewardTokens[i]][msg.sender];
+            if (reward > 0) {
+                rewards[rewardTokens[i]][msg.sender] = 0;
+                IERC20(rewardTokens[i]).safeTransfer(receiver, reward);
+            }
         }
     }
 
@@ -458,27 +454,6 @@ contract fatBERA is
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
     /*                          VIEW LOGIC                        */
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
-
-    /**
-     * @notice Simulates the effects of withdrawing assets at the current block.
-     * @return Returns 0 if paused, otherwise returns the standard ERC4626 preview calculation.
-     * @dev Overridden to maintain consistency with maxWithdraw when paused.
-     */
-    function previewWithdraw(uint256 assets) public view virtual override returns (uint256) {
-        if (paused()) return 0;
-        return super.previewWithdraw(assets);
-    }
-
-    /**
-     * @notice Simulates the effects of redeeming shares at the current block.
-     * @return Returns 0 if paused, otherwise returns the standard ERC4626 preview calculation.
-     * @dev Overridden to maintain consistency with maxRedeem when paused.
-     */
-    function previewRedeem(uint256 shares) public view virtual override returns (uint256) {
-        if (paused()) return 0;
-        return super.previewRedeem(shares);
-    }
-
     /**
      * @dev Returns the effective balance of an account for reward calculations.
      * For a regular (non-vault) user, effective balance = wallet balance + vaultedShares.
@@ -499,10 +474,11 @@ contract fatBERA is
             uint256 additional = FixedPointMathLib.fullMulDiv(elapsed * data.rewardRate, 1e36, supply);
             currentRewardPerShare += additional;
         }
-        return rewards[token][account]
-            + FixedPointMathLib.fullMulDiv(
-                effectiveBalance(account), currentRewardPerShare - userRewardPerSharePaid[token][account], 1e36
-            );
+        return rewards[token][account] + FixedPointMathLib.fullMulDiv(
+            effectiveBalance(account),
+            currentRewardPerShare - userRewardPerSharePaid[token][account],
+            1e36
+        );
     }
 
     /**
@@ -579,7 +555,7 @@ contract fatBERA is
      */
     function _updateReward(address token) internal {
         RewardData storage data = rewardData[token];
-        uint256 lastApplicable = block.timestamp < data.periodFinish ? block.timestamp : data.periodFinish;
+        uint256 lastApplicable = _lastTimeRewardApplicable(token);
         if (totalSupply() > 0) {
             uint256 elapsed = lastApplicable - data.lastUpdateTime;
             if (elapsed > 0) {
@@ -588,5 +564,16 @@ contract fatBERA is
             }
         }
         data.lastUpdateTime = lastApplicable;
+    }
+
+    /**
+     * @notice Determines the appropriate timestamp for reward calculations.
+     * @param token The reward token address.
+     * @return The last applicable timestamp, either the current block timestamp or the period finish time.
+     * @dev Returns the minimum of the current block timestamp and periodFinish.
+     */
+    function _lastTimeRewardApplicable(address token) internal view returns (uint256) {
+        RewardData storage data = rewardData[token];
+        return block.timestamp < data.periodFinish ? block.timestamp : data.periodFinish;
     }
 }

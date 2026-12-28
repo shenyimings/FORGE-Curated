@@ -2,7 +2,6 @@
 pragma solidity ^0.8.23;
 
 import {Test, console2} from "forge-std/Test.sol";
-import {console} from "forge-std/console.sol";
 import {fatBERA} from "../src/fatBERA.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockWETH} from "./mocks/MockWETH.sol";
@@ -48,11 +47,11 @@ contract fatBERATest is Test {
         vault = fatBERA(payable(proxy));
 
         // Debug logs
-        // console2.log("Admin address:", admin);
-        // console2.log("Proxy address:", address(proxy));
-        // console2.log("Implementation address:", Upgrades.getImplementationAddress(address(proxy)));
-        // console2.log("Admin has DEFAULT_ADMIN_ROLE:", vault.hasRole(vault.DEFAULT_ADMIN_ROLE(), admin));
-        // console2.log("Admin has REWARD_NOTIFIER_ROLE:", vault.hasRole(vault.REWARD_NOTIFIER_ROLE(), admin));
+        console2.log("Admin address:", admin);
+        console2.log("Proxy address:", address(proxy));
+        console2.log("Implementation address:", Upgrades.getImplementationAddress(address(proxy)));
+        console2.log("Admin has DEFAULT_ADMIN_ROLE:", vault.hasRole(vault.DEFAULT_ADMIN_ROLE(), admin));
+        console2.log("Admin has REWARD_NOTIFIER_ROLE:", vault.hasRole(vault.REWARD_NOTIFIER_ROLE(), admin));
 
         // Mint initial tokens to test accounts
         wbera.mint(alice, INITIAL_MINT);
@@ -956,7 +955,7 @@ contract fatBERATest is Test {
         vault.revokeRole(vault.REWARD_NOTIFIER_ROLE(), newNotifier);
         vm.stopPrank();
         assertFalse(vault.hasRole(vault.REWARD_NOTIFIER_ROLE(), newNotifier), "Role should be revoked");
-        console.log("newNotifier", newNotifier);
+        console2.log("newNotifier", newNotifier);
 
         bytes32 role = vault.REWARD_NOTIFIER_ROLE();
 
@@ -981,7 +980,7 @@ contract fatBERATest is Test {
         vm.startPrank(admin);
         vault.unpause();
         assertTrue(!vault.paused(), "Vault should be unpaused");
-
+        
         vault.pause();
         assertTrue(vault.paused(), "Vault should be paused");
         vm.stopPrank();
@@ -989,7 +988,7 @@ contract fatBERATest is Test {
 
     function test_only_admin_can_set_max_rewards_tokens() public {
         uint256 newMax = 20;
-
+        
         // Non-admin attempt
         vm.prank(alice);
         vm.expectRevert();
@@ -1016,9 +1015,11 @@ contract fatBERATest is Test {
 
         // Attempt to update duration during active period
         vm.prank(admin);
-        vm.expectRevert(fatBERA.RewardPeriodStillActive.selector);
+        vm.expectRevert("Reward period still active");
         vault.setRewardsDuration(address(wbera), 14 days);
     }
+
+    // Add the following test functions at the bottom of the fatBERATest contract.
 
     /**
      * @dev Test that rewards accrue linearly over time.
@@ -1231,7 +1232,7 @@ contract fatBERATest is Test {
 
     function test_setWhitelistedVault_access() public {
         address vaultAddress = makeAddr("vault");
-
+        
         // Non-admin attempt
         vm.prank(alice);
         vm.expectRevert();
@@ -1256,7 +1257,7 @@ contract fatBERATest is Test {
         // Setup: Alice deposits and vault is whitelisted
         vm.prank(alice);
         vault.deposit(depositAmount, alice);
-
+        
         vm.prank(admin);
         vault.setWhitelistedVault(vaultAddress, true);
 
@@ -1266,7 +1267,11 @@ contract fatBERATest is Test {
 
         // Check vaulted shares
         assertEq(vault.vaultedShares(alice), transferAmount, "Vaulted shares not updated correctly");
-        assertEq(vault.effectiveBalance(alice), depositAmount, "Effective balance should remain unchanged");
+        assertEq(
+            vault.effectiveBalance(alice),
+            depositAmount,
+            "Effective balance should remain unchanged"
+        );
     }
 
     function test_transfer_from_whitelisted_vault_fails_if_insufficient() public {
@@ -1277,7 +1282,7 @@ contract fatBERATest is Test {
         // Setup: Alice deposits and transfers to vault
         vm.prank(alice);
         vault.deposit(depositAmount, alice);
-
+        
         vm.prank(admin);
         vault.setWhitelistedVault(vaultAddress, true);
 
@@ -1317,143 +1322,5 @@ contract fatBERATest is Test {
         assertEq(vault.depositPrincipal(), totalDeposited, "depositPrincipal mismatch");
         assertEq(vault.totalSupply(), totalDeposited, "totalSupply mismatch");
         assertEq(vault.totalAssets(), totalDeposited, "totalAssets mismatch");
-    }
-
-    function test_RewardSimulationScenario1() public {
-        // Initial setup
-        vm.prank(admin);
-        vault.unpause();
-
-        address userA = makeAddr("userA");
-        address userB = makeAddr("userB");
-
-        // Setup initial balances and approvals
-        wbera.mint(userA, 10 ether);
-        wbera.mint(userB, 5 ether);
-        wbera.mint(admin, 1000000 ether);
-
-        vm.prank(userA);
-        wbera.approve(address(vault), type(uint256).max);
-        vm.prank(userB);
-        wbera.approve(address(vault), type(uint256).max);
-        vm.prank(admin);
-        wbera.approve(address(vault), type(uint256).max);
-
-        console.log("\nScenario 1: 2-day reward duration, hourly notifications over 1 week");
-        console.log("==============================================");
-
-        // Set reward duration to 2 days
-        vm.prank(admin);
-        vault.setRewardsDuration(address(wbera), 2 days);
-
-        // User A deposits 10 fatBERA at hour 0
-        vm.prank(userA);
-        vault.deposit(10 ether, userA);
-        console.log("Initial deposit - User A: 10 BERA");
-
-        uint256 startTime = block.timestamp;
-
-        // Simulate hourly notifications for first scenario over a week
-        for (uint256 hour = 1; hour <= 168; hour++) {
-            vm.warp(startTime + hour * 1 hours);
-
-            // Calculate hourly reward: 1 BERA per day per fatBERA
-            uint256 totalStaked = hour <= 24 ? 10 ether : 15 ether;
-            uint256 hourlyReward = (totalStaked / 10) / 24; // Direct calculation for hourly rate
-
-            vm.prank(admin);
-            vault.notifyRewardAmount(address(wbera), hourlyReward);
-
-            // Add User B's deposit at 24 hours
-            if (hour == 24) {
-                vm.prank(userB);
-                vault.deposit(5 ether, userB);
-                console.log("\nHour 24 - User B deposits 5 BERA");
-                console.log("User A rewards: %d", vault.previewRewards(userA, address(wbera)));
-                console.log("User B rewards: %d", vault.previewRewards(userB, address(wbera)));
-            }
-
-            // Log at specific intervals
-            if (hour == 48 || hour == 96 || hour == 144) {
-                console.log("\nHour %d", hour);
-                console.log("User A rewards: %d", vault.previewRewards(userA, address(wbera)));
-                console.log("User B rewards: %d", vault.previewRewards(userB, address(wbera)));
-            }
-        }
-
-        // Log final state
-        console.log("\nFinal State (Hour 168):");
-        console.log("User A rewards: %d", vault.previewRewards(userA, address(wbera)));
-        console.log("User B rewards: %d", vault.previewRewards(userB, address(wbera)));
-    }
-
-    function test_RewardSimulationScenario2() public {
-        // Initial setup
-        vm.prank(admin);
-        vault.unpause();
-
-        address userA = makeAddr("userA");
-        address userB = makeAddr("userB");
-
-        // Setup initial balances and approvals
-        wbera.mint(userA, 10 ether);
-        wbera.mint(userB, 5 ether);
-        wbera.mint(admin, 1000000 ether);
-
-        vm.prank(userA);
-        wbera.approve(address(vault), type(uint256).max);
-        vm.prank(userB);
-        wbera.approve(address(vault), type(uint256).max);
-        vm.prank(admin);
-        wbera.approve(address(vault), type(uint256).max);
-
-        console.log("\nScenario 2: 2-day reward duration, 48-hour notifications over 1 week");
-        console.log("==============================================");
-
-        // Set reward duration to 2 days
-        vm.prank(admin);
-        vault.setRewardsDuration(address(wbera), 2 days);
-
-        // User A deposits for second scenario
-        vm.prank(userA);
-        vault.deposit(10 ether, userA);
-        console.log("Initial deposit - User A: 10 BERA");
-
-        uint256 startTime = block.timestamp;
-        uint256 totalRewardsNotified = 0;
-
-        // Simulate hourly checks but 48-hour notifications
-        for (uint256 hour = 1; hour <= 168; hour++) {
-            vm.warp(startTime + hour * 1 hours);
-
-            // Notify rewards every 48 hours (2 days)
-            if (hour % 48 == 0) {
-                uint256 totalStaked = hour <= 24 ? 10 ether : 15 ether;
-                uint256 twoDayReward = (totalStaked / 10) * 2;
-
-                vm.prank(admin);
-                vault.notifyRewardAmount(address(wbera), twoDayReward);
-                totalRewardsNotified += twoDayReward;
-
-                console.log("\nHour %d - Notified reward: %d", hour, twoDayReward);
-                console.log("User A rewards: %d", vault.previewRewards(userA, address(wbera)));
-                console.log("User B rewards: %d", vault.previewRewards(userB, address(wbera)));
-            }
-
-            // Add User B's deposit at 24 hours
-            if (hour == 24) {
-                vm.prank(userB);
-                vault.deposit(5 ether, userB);
-                console.log("\nHour 24 - User B deposits 5 BERA");
-                console.log("User A rewards: %d", vault.previewRewards(userA, address(wbera)));
-                console.log("User B rewards: %d", vault.previewRewards(userB, address(wbera)));
-            }
-        }
-
-        // Log final state
-        console.log("\nFinal State (Hour 168):");
-        console.log("Total Rewards Notified: %d", totalRewardsNotified);
-        console.log("User A rewards: %d", vault.previewRewards(userA, address(wbera)));
-        console.log("User B rewards: %d", vault.previewRewards(userB, address(wbera)));
     }
 }
