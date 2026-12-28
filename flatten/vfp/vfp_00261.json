@@ -3,50 +3,49 @@
     "project_name": "Jovay Rollup Contracts Audit.md",
     "findings": [
         {
-            "id": 24,
+            "id": 19,
             "category": {
                 "1": [
-                    "CWE-710"
+                    "CWE-707"
                 ],
                 "2": [
-                    "CWE-1164"
+                    "CWE-20"
                 ],
                 "3": [
-                    "CWE-561"
+                    "CWE-1284"
                 ]
             },
-            "title": "‘TRANSFER_ROLE’ Role Declared but Never Used",
-            "description": "The `TRANSFER_ROLE` constant is defined in `ERC20Token.sol` but is never assigned or checked in any function within the contract. This creates unnecessary code bloat and confusion about the intended access control model. The root cause is incomplete or outdated role management logic. An attacker cannot exploit this directly, but it may indicate a design inconsistency or a missing feature. Future developers might assume the role is functional and attempt to use it, leading to unexpected behavior. The impact is low, primarily affecting code clarity and maintainability.\n",
+            "title": "Incomplete Security Checks in Custom Merkle Tree Library",
+            "description": "The custom WithdrawTrieVerifier library used for Merkle proof verification lacks standard safety checks, such as validating the proof length against the expected tree depth. This allows construction of proofs for intermediate nodes rather than just leaves, potentially enabling invalid withdrawals if the library is misused. While the current integration with the bridge contracts is secure, the library itself is unsafe for reuse in other contexts. The root cause is the absence of defensive checks in low-level verification logic. The impact is limited in the current context but poses a significant risk if the library is reused elsewhere without additional safeguards, potentially leading to unauthorized withdrawals or state inconsistencies.\n",
             "severity": "Low",
             "location": [
-                "ERC20Token.sol#20"
+                "WithdrawTrieVerifier.sol",
+                "L1Mailbox.sol#139-160"
             ],
             "files": [
-                "jovay-contracts/rollup_contracts/contracts/common/ERC20Token.sol"
+                "jovay-contracts/rollup_contracts/contracts/L1/libraries/verifier/WithdrawTrieVerifier.sol"
             ]
         },
         {
-            "id": 9,
+            "id": 28,
             "category": {
                 "1": [
                     "CWE-710"
-                ],
-                "2": [
-                    "CWE-1076"
                 ]
             },
-            "title": "Redundant `ADMIN_ROLE` Definition Instead of Using `DEFAULT_ADMIN_ROLE`",
-            "description": "The `ERC20Token` contract defines a custom `ADMIN_ROLE` and assigns it as the admin of all other roles, instead of using OpenZeppelin's built-in `DEFAULT_ADMIN_ROLE`. This creates redundancy and potential confusion in access control management.\n\nThe root cause is unnecessary customization of a standard pattern. OpenZeppelin's `AccessControl` defaults to `DEFAULT_ADMIN_ROLE` as the admin of new roles, so failing to assign it can result in roles being unmanageable.\n\nWhile not directly exploitable, this design increases the risk of privilege escalation or loss of control if new roles are added and `DEFAULT_ADMIN_ROLE` remains unassigned. It also consumes more gas due to extra role definitions.\n\nThe impact is increased maintenance complexity, higher risk of administrative errors, and suboptimal gas usage. It does not pose an immediate security threat but reduces code clarity and safety.\n",
+            "title": "Prefix Increment Operator (`++i`) Can Save Gas in Loops",
+            "description": "Several loops in the codebase use the postfix increment operator (`i++`) instead of the more gas-efficient prefix increment (`++i`). Since the return value is ignored in loop increments, using `i++` unnecessarily stores the pre-increment value, wasting gas. The root cause is suboptimal coding practice. An attacker cannot exploit this, but it increases transaction costs for all users. Over many iterations, this can result in significant gas overhead. The impact is low, but optimizing this improves efficiency and reduces operational costs.\n",
             "severity": "Low",
             "location": [
-                "ERC20Token.sol::ADMIN_ROLE#34-38"
+                "WithdrawTrieVerifier.sol::i++#22",
+                "AppendOnlyMerkleTree.sol::height++#26"
             ],
             "files": [
-                "jovay-contracts/rollup_contracts/contracts/common/ERC20Token.sol"
+                "jovay-contracts/rollup_contracts/contracts/L1/libraries/verifier/WithdrawTrieVerifier.sol"
             ]
         }
     ],
     "affected_files": {
-        "ERC20Token.sol": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n\nimport \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20BurnableUpgradeable.sol\";\nimport \"@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20CappedUpgradeable.sol\";\nimport \"@openzeppelin/contracts-upgradeable/access/AccessControlEnumerableUpgradeable.sol\";\n\nimport \"./interfaces/IERC20Token.sol\";\n\n/**\n* @title Asset Token Contract\n* @notice Asset token contract, used to manage assets\n* @dev inherit ERC20BurnableUpgradeable, ERC20CappedUpgradeable, AccessControlEnumerableUpgradeable\n */\ncontract ERC20Token is AccessControlEnumerableUpgradeable, ERC20BurnableUpgradeable, ERC20CappedUpgradeable, IERC20Token {\n    //roles\n    bytes32 public constant ADMIN_ROLE = keccak256(abi.encodePacked(\"ADMIN_ROLE\"));\n    bytes32 public constant MINTER_ROLE = keccak256(abi.encodePacked(\"MINTER_ROLE\"));\n    bytes32 public constant BURNER_ROLE = keccak256(abi.encodePacked(\"BURNER_ROLE\"));\n    bytes32 public constant TRANSFER_ROLE = keccak256(abi.encodePacked(\"TRANSFER_ROLE\"));\n\n    constructor() {\n        _disableInitializers();\n    }\n\n    function initialize(string calldata name_, string calldata symbol_, uint256 cap_, address admin_) external initializer {\n        __Context_init_unchained();\n        __AccessControl_init_unchained();\n        __ERC20_init_unchained(name_, symbol_);\n        __AccessControlEnumerable_init_unchained();\n        __ERC20Burnable_init_unchained();\n        __ERC20Capped_init_unchained(cap_);\n\n        _setRoleAdmin(ADMIN_ROLE, ADMIN_ROLE);\n        _setRoleAdmin(MINTER_ROLE, ADMIN_ROLE);\n        _setRoleAdmin(BURNER_ROLE, ADMIN_ROLE);\n        _setRoleAdmin(TRANSFER_ROLE, ADMIN_ROLE);\n        _grantRole(ADMIN_ROLE, admin_);\n    }\n\n    function hasRole(bytes32 role, address account) public view virtual override(AccessControlUpgradeable, IAccessControlUpgradeable) returns (bool) {\n        return super.hasRole(role, account) || super.hasRole(getRoleAdmin(role), account);\n    }\n\n    /**\n     * @dev See {ERC20-_mint}.\n     */\n    function _mint(address account, uint256 amount) internal override (ERC20Upgradeable, ERC20CappedUpgradeable) {\n        super._mint(account, amount);\n    }\n\n    /**\n     * @dev require MINTER_ROLE=keccak256(abi.encodePacked(\"MINTER_ROLE\"))\n     */\n    function mint(address account, uint256 amount) external onlyRole(MINTER_ROLE) {\n        _mint(account, amount);\n    }\n\n    /**\n     * @dev require BURNER_ROLE=keccak256(abi.encodePacked(\"BURNER_ROLE\"))\n     */\n    function burn(uint256 amount) public override onlyRole(BURNER_ROLE) {\n        super.burn(amount);\n    }\n\n    /**\n     * @dev require BURNER_ROLE=keccak256(abi.encodePacked(\"BURNER_ROLE\"))\n     */\n    function burn(address account, uint256 amount) public override onlyRole(BURNER_ROLE) {\n        _burn(account, amount);\n    }\n\n    /**\n     * @dev require BURNER_ROLE=keccak256(abi.encodePacked(\"BURNER_ROLE\"))\n     */\n    function burnFrom(address account, uint256 amount) public override onlyRole(BURNER_ROLE) {\n        super.burnFrom(account, amount);\n    }\n}"
+        "WithdrawTrieVerifier.sol": "// SPDX-License-Identifier: MIT\n\npragma solidity ^0.8.24;\n\n// solhint-disable no-inline-assembly\n\nlibrary WithdrawTrieVerifier {\n    /// @dev Verify the merkle proof given root, leaf node and proof.\n    /// @param _root The expected root node hash of the withdraw trie.\n    /// @param _hash The leaf node hash of the withdraw trie.\n    /// @param _nonce The index of the leaf node from left to right, starting from 0.\n    /// @param _proof The concatenated merkle proof verified the leaf node.\n    function verifyMerkleProof(\n        bytes32 _root,\n        bytes32 _hash,\n        uint256 _nonce,\n        bytes memory _proof\n    ) internal pure returns (bool) {\n        require(_proof.length % 32 == 0, \"Invalid proof\");\n        uint256 _length = _proof.length / 32;\n\n        for (uint256 i = 0; i < _length; i++) {\n            bytes32 item;\n            assembly {\n                item := mload(add(add(_proof, 0x20), mul(i, 0x20)))\n            }\n            if (_nonce % 2 == 0) {\n                _hash = _efficientHash(_hash, item);\n            } else {\n                _hash = _efficientHash(item, _hash);\n            }\n            _nonce /= 2;\n        }\n        return _hash == _root;\n    }\n\n    function _efficientHash(bytes32 a, bytes32 b) private pure returns (bytes32 value) {\n        // solhint-disable-next-line no-inline-assembly\n        assembly {\n            mstore(0x00, a)\n            mstore(0x20, b)\n            value := keccak256(0x00, 0x40)\n        }\n    }\n}\n"
     }
 }
