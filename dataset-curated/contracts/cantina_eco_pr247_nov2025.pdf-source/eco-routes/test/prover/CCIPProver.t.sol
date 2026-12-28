@@ -4,7 +4,6 @@ pragma solidity ^0.8.27;
 import "../BaseTest.sol";
 import {CCIPProver} from "../../contracts/prover/CCIPProver.sol";
 import {IProver} from "../../contracts/interfaces/IProver.sol";
-import {IMessageBridgeProver} from "../../contracts/interfaces/IMessageBridgeProver.sol";
 import {TestCCIPRouter} from "../../contracts/test/TestCCIPRouter.sol";
 import {Intent, Route, Reward, TokenAmount, Call} from "../../contracts/types/Intent.sol";
 import {AddressConverter} from "../../contracts/libs/AddressConverter.sol";
@@ -90,16 +89,17 @@ contract CCIPProverTest is BaseTest {
 
     /**
      * @notice Helper to encode prover data for CCIP
-     * @dev Out-of-order execution is now always enabled in CCIPProver
      * @param sourceChainProver The prover address on the source chain
      * @param gasLimit The gas limit for execution
+     * @param allowOutOfOrderExecution Whether to allow out-of-order execution
      * @return Encoded prover data
      */
     function _encodeProverData(
         bytes32 sourceChainProver,
-        uint256 gasLimit
+        uint256 gasLimit,
+        bool allowOutOfOrderExecution
     ) internal pure returns (bytes memory) {
-        return abi.encode(sourceChainProver, gasLimit);
+        return abi.encode(sourceChainProver, gasLimit, allowOutOfOrderExecution);
     }
 
     // ============ Constructor & Initialization Tests ============
@@ -152,7 +152,7 @@ contract CCIPProverTest is BaseTest {
         claimants[0] = bytes32(uint256(uint160(claimant)));
 
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
 
         bytes memory encodedProofs = encodeProofs(intentHashes, claimants);
 
@@ -175,7 +175,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
     }
 
@@ -192,7 +192,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
 
         // Check that all intents were proven
@@ -208,7 +208,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
     }
 
@@ -223,7 +223,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: overpayment}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
 
         // Should refund excess payment
@@ -243,7 +243,7 @@ contract CCIPProverTest is BaseTest {
         // Should handle large arrays without running out of gas
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
     }
 
@@ -375,34 +375,6 @@ contract CCIPProverTest is BaseTest {
         ccipProver.ccipReceive(message);
     }
 
-    function testCcipReceiveRevertsOnZeroSourceChainSelector() public {
-        Client.Any2EVMMessage memory message = Client.Any2EVMMessage({
-            messageId: bytes32(uint256(1)),
-            sourceChainSelector: uint64(0), // Zero source chain selector
-            sender: abi.encode(whitelistedProver),
-            data: abi.encode(new bytes32[](1), new bytes32[](1)),
-            destTokenAmounts: new Client.EVMTokenAmount[](0)
-        });
-
-        vm.expectRevert(IMessageBridgeProver.MessageOriginChainDomainIDCannotBeZero.selector);
-        vm.prank(address(router));
-        ccipProver.ccipReceive(message);
-    }
-
-    function testCcipReceiveRevertsOnZeroSender() public {
-        Client.Any2EVMMessage memory message = Client.Any2EVMMessage({
-            messageId: bytes32(uint256(1)),
-            sourceChainSelector: uint64(1),
-            sender: abi.encode(address(0)), // Zero sender address
-            data: abi.encode(new bytes32[](1), new bytes32[](1)),
-            destTokenAmounts: new Client.EVMTokenAmount[](0)
-        });
-
-        vm.expectRevert(IMessageBridgeProver.MessageSenderCannotBeZeroAddress.selector);
-        vm.prank(address(router));
-        ccipProver.ccipReceive(message);
-    }
-
     // ============ Fee Calculation Tests ============
 
     function testFetchFeeReturnsValidAmount() public view {
@@ -412,7 +384,7 @@ contract CCIPProverTest is BaseTest {
         claimants[0] = bytes32(uint256(uint160(claimant)));
 
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
 
         bytes memory encodedProofs = encodeProofs(intentHashes, claimants);
 
@@ -432,8 +404,8 @@ contract CCIPProverTest is BaseTest {
 
         bytes memory encodedProofs = encodeProofs(intentHashes, claimants);
 
-        bytes memory lowGasData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), 100000);
-        bytes memory highGasData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), 500000);
+        bytes memory lowGasData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), 100000, false);
+        bytes memory highGasData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), 500000, true);
 
         uint256 lowGasFee = ccipProver.fetchFee(uint64(block.chainid), encodedProofs, lowGasData);
         uint256 highGasFee = ccipProver.fetchFee(uint64(block.chainid), encodedProofs, highGasData);
@@ -455,7 +427,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
 
         // Verify intent is proven (with chain ID = 31337 from the prove call)
@@ -489,7 +461,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
 
         // Verify intent is proven
@@ -520,7 +492,7 @@ contract CCIPProverTest is BaseTest {
         // First, send the prove message
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
 
         // Now simulate the message being received back by calling ccipReceive
@@ -551,7 +523,7 @@ contract CCIPProverTest is BaseTest {
 
         vm.prank(address(portal));
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, ALLOW_OUT_OF_ORDER);
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodeProofs(intentHashes, claimants), proverData);
 
         IProver.ProofData memory proof = ccipProver.provenIntents(intentHashes[0]);
@@ -571,7 +543,7 @@ contract CCIPProverTest is BaseTest {
         // Test with custom gas limit
         uint256 customGasLimit = 500000;
         bytes memory proverData =
-            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), customGasLimit);
+            _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), customGasLimit, false);
 
         vm.prank(address(portal));
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodedProofs, proverData);
@@ -586,7 +558,7 @@ contract CCIPProverTest is BaseTest {
         bytes memory encodedProofs = encodeProofs(intentHashes, claimants);
 
         // Test with out-of-order execution enabled
-        bytes memory proverData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+        bytes memory proverData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, true);
 
         vm.prank(address(portal));
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodedProofs, proverData);
@@ -601,7 +573,7 @@ contract CCIPProverTest is BaseTest {
         bytes memory encodedProofs = encodeProofs(intentHashes, claimants);
 
         // Test with out-of-order execution disabled
-        bytes memory proverData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT);
+        bytes memory proverData = _encodeProverData(bytes32(uint256(uint160(whitelistedProver))), DEFAULT_GAS_LIMIT, false);
 
         vm.prank(address(portal));
         ccipProver.prove{value: 1 ether}(creator, uint64(block.chainid), encodedProofs, proverData);

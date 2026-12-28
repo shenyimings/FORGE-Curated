@@ -29,26 +29,24 @@ interface IMessageBridgeProver is IProver {
     error UnauthorizedIncomingProof(bytes32 sender);
 
     /**
-     * @notice Messenger contract address cannot be zero
-     * @dev MessengerContract is a general term for the message-passing contract that handles
-     *      cross-chain communication, used to consolidate errors. Specific implementations'
-     *      terminology will reflect that of the protocol and as such may not match up with what is
-     *      used in Eco's interface contract.
+     * @notice Mailbox address cannot be zero
      */
-    error MessengerContractCannotBeZeroAddress();
+    error MailboxCannotBeZeroAddress();
 
     /**
-     * @notice Message origin chain domain ID cannot be zero
-     * @dev DomainID is a general term for the chain identifier used by cross-chain messaging protocols,
-     *      used to consolidate errors. Specific implementations' terminology will reflect that of the
-     *      protocol and as such may not match up with what is used in Eco's interface contract.
+     * @notice Router address cannot be zero
      */
-    error MessageOriginChainDomainIDCannotBeZero();
+    error RouterCannotBeZeroAddress();
 
     /**
-     * @notice Message sender address cannot be zero
+     * @notice Domain ID cannot be zero
      */
-    error MessageSenderCannotBeZeroAddress();
+    error ZeroDomainID();
+
+    /**
+     * @notice Sender address cannot be zero
+     */
+    error SenderCannotBeZeroAddress();
 
     /**
      * @notice message is invalid

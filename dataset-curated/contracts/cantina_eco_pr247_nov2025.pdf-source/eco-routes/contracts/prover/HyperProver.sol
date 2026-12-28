@@ -57,7 +57,7 @@ contract HyperProver is IMessageRecipient, MessageBridgeProver, Semver {
         address portal,
         bytes32[] memory provers
     ) MessageBridgeProver(portal, provers, 0) {
-        if (mailbox == address(0)) revert MessengerContractCannotBeZeroAddress();
+        if (mailbox == address(0)) revert MailboxCannotBeZeroAddress();
         MAILBOX = mailbox;
     }
 
@@ -74,10 +74,10 @@ contract HyperProver is IMessageRecipient, MessageBridgeProver, Semver {
         bytes calldata messageBody
     ) public payable only(MAILBOX) {
         // Verify origin and sender are valid
-        if (origin == 0) revert MessageOriginChainDomainIDCannotBeZero();
+        if (origin == 0) revert ZeroDomainID();
 
         // Validate sender is not zero
-        if (sender == bytes32(0)) revert MessageSenderCannotBeZeroAddress();
+        if (sender == bytes32(0)) revert SenderCannotBeZeroAddress();
 
         _handleCrossChainMessage(sender, messageBody);
     }

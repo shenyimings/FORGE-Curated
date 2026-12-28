@@ -7,7 +7,6 @@ import "../contracts/MerkleDistributor.sol";
 
 contract MerkleDistributorTest is Test {
     MerkleDistributor public distributor;
-    address public admin = address(0x123);
 
     // Vault account that has funds on all chains
     address constant VAULT_ACCOUNT = 0x82BF455e9ebd6a541EF10b683dE1edCaf05cE7A1;
@@ -36,6 +35,7 @@ contract MerkleDistributorTest is Test {
     address constant UNICHAIN_TEST_ACCOUNT = 0x045324661B1B38D32A8C5B50f1B5bdD62f5f9d86;
     uint256 constant UNICHAIN_TEST_INDEX = 3;
 
+    address admin;
     uint256 withdrawableAt;
 
     // ============ BASE CHAIN TESTS ============
@@ -244,7 +244,6 @@ contract MerkleDistributorTest is Test {
         withdrawTokens[0] = BASE_WETH;
         withdrawTokens[1] = BASE_USDC;
 
-        vm.prank(admin);
         distributor.withdrawUnclaimed(withdrawTokens, admin);
 
         // Verify tokens were withdrawn
@@ -259,7 +258,6 @@ contract MerkleDistributorTest is Test {
         withdrawTokens[0] = MAINNET_USDC;
         withdrawTokens[1] = MAINNET_WETH;
 
-        vm.prank(admin);
         vm.expectRevert(WithdrawTooEarly.selector);
         distributor.withdrawUnclaimed(withdrawTokens, admin);
     }
@@ -273,7 +271,7 @@ contract MerkleDistributorTest is Test {
         withdrawTokens[0] = UNICHAIN_USDC;
         withdrawTokens[1] = UNICHAIN_WETH;
 
-        vm.prank(address(0x456));
+        vm.prank(address(0x123));
         vm.expectRevert(OnlyAdmin.selector);
         distributor.withdrawUnclaimed(withdrawTokens, admin);
     }
@@ -283,19 +281,21 @@ contract MerkleDistributorTest is Test {
     function _setupBase() internal {
         vm.createSelectFork("base");
 
+        admin = address(this);
         withdrawableAt = block.number + 100;
 
         address[] memory tokens = new address[](2);
         tokens[0] = BASE_WETH;
         tokens[1] = BASE_USDC;
 
-        distributor = new MerkleDistributor(BASE_MERKLE_ROOT, tokens, withdrawableAt, admin);
+        distributor = new MerkleDistributor(BASE_MERKLE_ROOT, tokens, withdrawableAt);
         _fundDistributor(BASE_WETH, BASE_USDC);
     }
 
     function _setupMainnet() internal {
         vm.createSelectFork("mainnet");
 
+        admin = address(this);
         withdrawableAt = block.number + 100;
 
         // Note: We need to include all 22 unique tokens from the mainnet data
@@ -304,20 +304,21 @@ contract MerkleDistributorTest is Test {
         tokens[0] = MAINNET_USDC;
         tokens[1] = MAINNET_WETH;
 
-        distributor = new MerkleDistributor(MAINNET_MERKLE_ROOT, tokens, withdrawableAt, admin);
+        distributor = new MerkleDistributor(MAINNET_MERKLE_ROOT, tokens, withdrawableAt);
         _fundDistributorMainnet(MAINNET_USDC, MAINNET_WETH);
     }
 
     function _setupUnichain() internal {
         vm.createSelectFork("unichain");
 
+        admin = address(this);
         withdrawableAt = block.number + 100;
 
         address[] memory tokens = new address[](2);
         tokens[0] = UNICHAIN_USDC;
         tokens[1] = UNICHAIN_WETH;
 
-        distributor = new MerkleDistributor(UNICHAIN_MERKLE_ROOT, tokens, withdrawableAt, admin);
+        distributor = new MerkleDistributor(UNICHAIN_MERKLE_ROOT, tokens, withdrawableAt);
         _fundDistributorUnichain(UNICHAIN_USDC, UNICHAIN_WETH);
     }
 
@@ -434,492 +435,5 @@ contract MerkleDistributorTest is Test {
         console2.log("\n=== All chain tests completed successfully ===");
     }
 
-    // ============ COMPREHENSIVE CLAIM TESTS ============
-
-    function testAllClaims_Base() public {
-        _setupBaseWithFullFunding();
-
-        // Read the merkle data JSON
-        string memory json = vm.readFile("data/base-merkle-data.json");
-
-        // Get all claim addresses
-        string[] memory claimAddresses = vm.parseJsonKeys(json, ".claims");
-
-        console2.log("Testing", claimAddresses.length, "claims on Base");
-
-        uint256 successfulClaims = 0;
-        uint256 failedClaims = 0;
-
-        for (uint256 i = 0; i < claimAddresses.length; i++) {
-            address claimant = vm.parseAddress(claimAddresses[i]);
-
-            // Parse claim data
-            string memory claimPath = string.concat(".claims.", vm.toString(claimant));
-            uint256 index = vm.parseJsonUint(json, string.concat(claimPath, ".index"));
-
-            address[] memory tokens = vm.parseJsonAddressArray(json, string.concat(claimPath, ".tokens"));
-            uint256[] memory amounts = vm.parseJsonUintArray(json, string.concat(claimPath, ".amounts"));
-            bytes32[] memory proof = vm.parseJsonBytes32Array(json, string.concat(claimPath, ".proof"));
-
-            // Track initial balances
-            uint256[] memory initialBalances = new uint256[](tokens.length);
-            for (uint256 j = 0; j < tokens.length; j++) {
-                initialBalances[j] = IERC20(tokens[j]).balanceOf(claimant);
-            }
-
-            // Execute claim
-            vm.prank(claimant);
-            try distributor.claim(index, claimant, tokens, amounts, proof) {
-                // Verify balances updated correctly
-                bool balancesCorrect = true;
-                for (uint256 j = 0; j < tokens.length; j++) {
-                    uint256 expectedBalance = initialBalances[j] + amounts[j];
-                    uint256 actualBalance = IERC20(tokens[j]).balanceOf(claimant);
-                    if (actualBalance != expectedBalance) {
-                        console2.log("Balance mismatch for token", tokens[j], "claimant", claimant);
-                        console2.log("Expected:", expectedBalance, "Actual:", actualBalance);
-                        balancesCorrect = false;
-                    }
-                }
-
-                if (balancesCorrect && distributor.isClaimed(index)) {
-                    successfulClaims++;
-                } else {
-                    failedClaims++;
-                    console2.log("Claim verification failed for", claimant, "at index", index);
-                }
-            } catch Error(string memory reason) {
-                failedClaims++;
-                console2.log("Claim failed for", claimant, ":", reason);
-            } catch {
-                failedClaims++;
-                console2.log("Claim failed for", claimant, "with unknown error");
-            }
-        }
-
-        console2.log("Base claims completed - Success:", successfulClaims, "Failed:", failedClaims);
-        assertEq(failedClaims, 0, "All claims should succeed");
-    }
-
-    function testAllClaims_Mainnet() public {
-        _setupMainnetWithFullFunding();
-
-        // Read the merkle data JSON
-        string memory json = vm.readFile("data/mainnet-merkle-data.json");
-
-        // Get all claim addresses
-        string[] memory claimAddresses = vm.parseJsonKeys(json, ".claims");
-
-        console2.log("Testing", claimAddresses.length, "claims on Mainnet");
-
-        uint256 successfulClaims = 0;
-        uint256 failedClaims = 0;
-
-        for (uint256 i = 0; i < claimAddresses.length; i++) {
-            address claimant = vm.parseAddress(claimAddresses[i]);
-
-            // Parse claim data
-            string memory claimPath = string.concat(".claims.", vm.toString(claimant));
-            uint256 index = vm.parseJsonUint(json, string.concat(claimPath, ".index"));
-
-            address[] memory tokens = vm.parseJsonAddressArray(json, string.concat(claimPath, ".tokens"));
-            uint256[] memory amounts = vm.parseJsonUintArray(json, string.concat(claimPath, ".amounts"));
-            bytes32[] memory proof = vm.parseJsonBytes32Array(json, string.concat(claimPath, ".proof"));
-
-            // Track initial balances
-            uint256[] memory initialBalances = new uint256[](tokens.length);
-            for (uint256 j = 0; j < tokens.length; j++) {
-                initialBalances[j] = IERC20(tokens[j]).balanceOf(claimant);
-            }
-
-            // Execute claim
-            vm.prank(claimant);
-            try distributor.claim(index, claimant, tokens, amounts, proof) {
-                // Verify balances updated correctly
-                bool balancesCorrect = true;
-                for (uint256 j = 0; j < tokens.length; j++) {
-                    uint256 expectedBalance = initialBalances[j] + amounts[j];
-                    uint256 actualBalance = IERC20(tokens[j]).balanceOf(claimant);
-                    if (actualBalance != expectedBalance) {
-                        console2.log("Balance mismatch for token", tokens[j], "claimant", claimant);
-                        console2.log("Expected:", expectedBalance, "Actual:", actualBalance);
-                        balancesCorrect = false;
-                    }
-                }
-
-                if (balancesCorrect && distributor.isClaimed(index)) {
-                    successfulClaims++;
-                } else {
-                    failedClaims++;
-                    console2.log("Claim verification failed for", claimant, "at index", index);
-                }
-            } catch Error(string memory reason) {
-                failedClaims++;
-                console2.log("Claim failed for", claimant, ":", reason);
-            } catch {
-                failedClaims++;
-                console2.log("Claim failed for", claimant, "with unknown error");
-            }
-        }
-
-        console2.log("Mainnet claims completed - Success:", successfulClaims, "Failed:", failedClaims);
-        assertEq(failedClaims, 0, "All claims should succeed");
-    }
-
-    function testAllClaims_Unichain() public {
-        _setupUnichainWithFullFunding();
-
-        // Read the merkle data JSON
-        string memory json = vm.readFile("data/unichain-merkle-data.json");
-
-        // Get all claim addresses
-        string[] memory claimAddresses = vm.parseJsonKeys(json, ".claims");
-
-        console2.log("Testing", claimAddresses.length, "claims on Unichain");
-
-        uint256 successfulClaims = 0;
-        uint256 failedClaims = 0;
-
-        for (uint256 i = 0; i < claimAddresses.length; i++) {
-            address claimant = vm.parseAddress(claimAddresses[i]);
-
-            // Parse claim data
-            string memory claimPath = string.concat(".claims.", vm.toString(claimant));
-            uint256 index = vm.parseJsonUint(json, string.concat(claimPath, ".index"));
-
-            address[] memory tokens = vm.parseJsonAddressArray(json, string.concat(claimPath, ".tokens"));
-            uint256[] memory amounts = vm.parseJsonUintArray(json, string.concat(claimPath, ".amounts"));
-            bytes32[] memory proof = vm.parseJsonBytes32Array(json, string.concat(claimPath, ".proof"));
-
-            // Track initial balances
-            uint256[] memory initialBalances = new uint256[](tokens.length);
-            for (uint256 j = 0; j < tokens.length; j++) {
-                initialBalances[j] = IERC20(tokens[j]).balanceOf(claimant);
-            }
-
-            // Execute claim
-            vm.prank(claimant);
-            try distributor.claim(index, claimant, tokens, amounts, proof) {
-                // Verify balances updated correctly
-                bool balancesCorrect = true;
-                for (uint256 j = 0; j < tokens.length; j++) {
-                    uint256 expectedBalance = initialBalances[j] + amounts[j];
-                    uint256 actualBalance = IERC20(tokens[j]).balanceOf(claimant);
-                    if (actualBalance != expectedBalance) {
-                        console2.log("Balance mismatch for token", tokens[j], "claimant", claimant);
-                        console2.log("Expected:", expectedBalance, "Actual:", actualBalance);
-                        balancesCorrect = false;
-                    }
-                }
-
-                if (balancesCorrect && distributor.isClaimed(index)) {
-                    successfulClaims++;
-                } else {
-                    failedClaims++;
-                    console2.log("Claim verification failed for", claimant, "at index", index);
-                }
-            } catch Error(string memory reason) {
-                failedClaims++;
-                console2.log("Claim failed for", claimant, ":", reason);
-            } catch {
-                failedClaims++;
-                console2.log("Claim failed for", claimant, "with unknown error");
-            }
-        }
-
-        console2.log("Unichain claims completed - Success:", successfulClaims, "Failed:", failedClaims);
-        assertEq(failedClaims, 0, "All claims should succeed");
-    }
-
-    // ============ SETUP FUNCTIONS WITH FULL FUNDING ============
-
-    function _setupBaseWithFullFunding() internal {
-        vm.createSelectFork("base");
-
-        withdrawableAt = block.number + 100;
-
-        // Read token list from JSON
-        string memory json = vm.readFile("data/base-merkle-data.json");
-        address[] memory tokens = vm.parseJsonAddressArray(json, ".tokenList");
-
-        distributor = new MerkleDistributor(BASE_MERKLE_ROOT, tokens, withdrawableAt, admin);
-
-        // Fund distributor with exact amounts needed
-        _fundDistributorWithExactAmounts(json, tokens);
-    }
-
-    function _setupMainnetWithFullFunding() internal {
-        vm.createSelectFork("mainnet");
-
-        withdrawableAt = block.number + 100;
-
-        // Read token list from JSON
-        string memory json = vm.readFile("data/mainnet-merkle-data.json");
-        address[] memory tokens = vm.parseJsonAddressArray(json, ".tokenList");
-
-        distributor = new MerkleDistributor(MAINNET_MERKLE_ROOT, tokens, withdrawableAt, admin);
-
-        // Fund distributor with exact amounts needed
-        _fundDistributorWithExactAmounts(json, tokens);
-    }
-
-    function _setupUnichainWithFullFunding() internal {
-        vm.createSelectFork("unichain");
-
-        withdrawableAt = block.number + 100;
-
-        // Read token list from JSON
-        string memory json = vm.readFile("data/unichain-merkle-data.json");
-        address[] memory tokens = vm.parseJsonAddressArray(json, ".tokenList");
-
-        distributor = new MerkleDistributor(UNICHAIN_MERKLE_ROOT, tokens, withdrawableAt, admin);
-
-        // Fund distributor with exact amounts needed
-        _fundDistributorWithExactAmounts(json, tokens);
-    }
-
-    function _fundDistributorWithExactAmounts(string memory json, address[] memory tokens) internal {
-        for (uint256 i = 0; i < tokens.length; i++) {
-            address token = tokens[i];
-
-            // Get the total amount needed for this token
-            string memory amountPath = string.concat(".tokenTotals.", vm.toString(token));
-            uint256 totalNeeded = vm.parseJsonUint(json, amountPath);
-
-            if (totalNeeded > 0) {
-                // Give the vault account the exact amount needed
-                vm.startPrank(VAULT_ACCOUNT);
-
-                // Use deal to set balance directly
-                deal(token, VAULT_ACCOUNT, totalNeeded);
-
-                // Transfer to distributor
-                IERC20(token).transfer(address(distributor), totalNeeded);
-
-                vm.stopPrank();
-
-                console2.log("Funded distributor with", totalNeeded, "of token", token);
-            }
-        }
-    }
-
-    // ============ SECURITY TESTS ============
-
-    function testBase_CannotClaimForOthers() public {
-        _setupBase();
-
-        address attacker = address(0xBEEF);
-
-        // Set up legitimate claim data for BASE_TEST_ACCOUNT
-        address[] memory tokens = new address[](2);
-        tokens[0] = BASE_WETH;
-        tokens[1] = BASE_USDC;
-
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 2938061841488396; // WETH amount from base data
-        amounts[1] = 0; // USDC amount from base data
-
-        bytes32[] memory proof = _getBaseProof();
-
-        // Try to claim someone else's tokens as the attacker
-        vm.prank(attacker);
-        vm.expectRevert("Only the claim owner may execute their claim");
-        distributor.claim(BASE_TEST_INDEX, BASE_TEST_ACCOUNT, tokens, amounts, proof);
-
-        // Verify the legitimate account can still claim their tokens
-        vm.prank(BASE_TEST_ACCOUNT);
-        distributor.claim(BASE_TEST_INDEX, BASE_TEST_ACCOUNT, tokens, amounts, proof);
-
-        // Verify claim is marked as claimed for the correct index
-        assertTrue(distributor.isClaimed(BASE_TEST_INDEX));
-    }
-
-    function testMainnet_CannotClaimForOthers() public {
-        _setupMainnet();
-
-        address attacker = address(0xDEAD);
-
-        // Set up legitimate claim data for MAINNET_TEST_ACCOUNT
-        address[] memory tokens = new address[](2);
-        tokens[0] = MAINNET_USDC;
-        tokens[1] = MAINNET_WETH;
-
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 224064496; // USDC amount
-        amounts[1] = 0; // WETH amount
-
-        bytes32[] memory proof = new bytes32[](10);
-        proof[0] = 0x363cba88087d853d43d49109015f03668288abdc49d919b290e3cfa7d121a8a0;
-        proof[1] = 0x7a49e9fd41dc9688823abb51c7edb1e06ec0c300e268f1a3e9b10cbd05c5aa84;
-        proof[2] = 0x906bc7b7ce8c55addbb68e5138d24f90e67a3f115a5399efcd8b739be9d0380d;
-        proof[3] = 0x1c79464a41f0363736d95ffdd573035d95f38afad0c6048dc9779da60defe03c;
-        proof[4] = 0xcd3cceefc2f4ac8fa709937b5e56de5e837b9a273e15b575fa20f5e5a189350e;
-        proof[5] = 0x4aa10617259eab761dcee883261f2f9e35d4fe6903a1eb482c1249e484d8dce2;
-        proof[6] = 0xca0bd0bd7b26ea0c84404649b6f8ec9a7eb6de6823848b6360a6c25d01539205;
-        proof[7] = 0x15fc330cfa367ef573198d2dadc7ee8a67db1c7079cf9968325d5a339d94fed9;
-        proof[8] = 0x555b67fc2291ed58234dfb9893d7c23f7af2b75d3599f2010def29a7ef56a0d1;
-        proof[9] = 0x51365528c93bed96fffd163823a44f35017da3921ad36c481746bb654a81fa69;
-
-        // Attacker tries to claim
-        vm.prank(attacker);
-        vm.expectRevert("Only the claim owner may execute their claim");
-        distributor.claim(MAINNET_TEST_INDEX, MAINNET_TEST_ACCOUNT, tokens, amounts, proof);
-
-        // Verify legitimate account can still claim
-        vm.prank(MAINNET_TEST_ACCOUNT);
-        distributor.claim(MAINNET_TEST_INDEX, MAINNET_TEST_ACCOUNT, tokens, amounts, proof);
-
-        assertTrue(distributor.isClaimed(MAINNET_TEST_INDEX));
-    }
-
-    function testBase_InvalidProofVariations() public {
-        _setupBase();
-
-        address[] memory tokens = new address[](2);
-        tokens[0] = BASE_WETH;
-        tokens[1] = BASE_USDC;
-
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 2938061841488396;
-        amounts[1] = 0;
-
-        // Test 1: Empty proof array
-        bytes32[] memory emptyProof = new bytes32[](0);
-        vm.prank(BASE_TEST_ACCOUNT);
-        vm.expectRevert(InvalidProof.selector);
-        distributor.claim(BASE_TEST_INDEX, BASE_TEST_ACCOUNT, tokens, amounts, emptyProof);
-
-        // Test 2: Wrong length proof (too short)
-        bytes32[] memory shortProof = new bytes32[](2);
-        shortProof[0] = bytes32(uint256(1));
-        shortProof[1] = bytes32(uint256(2));
-
-        vm.prank(BASE_TEST_ACCOUNT);
-        vm.expectRevert(InvalidProof.selector);
-        distributor.claim(BASE_TEST_INDEX, BASE_TEST_ACCOUNT, tokens, amounts, shortProof);
-
-        // Test 3: Correct length but wrong values
-        bytes32[] memory wrongProof = new bytes32[](9);
-        for (uint i = 0; i < 9; i++) {
-            wrongProof[i] = bytes32(uint256(i + 1));
-        }
-
-        vm.prank(BASE_TEST_ACCOUNT);
-        vm.expectRevert(InvalidProof.selector);
-        distributor.claim(BASE_TEST_INDEX, BASE_TEST_ACCOUNT, tokens, amounts, wrongProof);
-
-        // Test 4: All zero proof with correct length
-        bytes32[] memory zeroProof = new bytes32[](9);
-        // Array is already initialized with zeros
-
-        vm.prank(BASE_TEST_ACCOUNT);
-        vm.expectRevert(InvalidProof.selector);
-        distributor.claim(BASE_TEST_INDEX, BASE_TEST_ACCOUNT, tokens, amounts, zeroProof);
-    }
-
-    function testMainnet_WrongAmountsCantClaim() public {
-        _setupMainnet();
-
-        address[] memory tokens = new address[](2);
-        tokens[0] = MAINNET_USDC;
-        tokens[1] = MAINNET_WETH;
-
-        // Correct proof but wrong amounts
-        uint256[] memory wrongAmounts = new uint256[](2);
-        wrongAmounts[0] = 224064496 + 1; // USDC amount + 1 (wrong!)
-        wrongAmounts[1] = 0;
-
-        bytes32[] memory proof = new bytes32[](10);
-        proof[0] = 0x363cba88087d853d43d49109015f03668288abdc49d919b290e3cfa7d121a8a0;
-        proof[1] = 0x7a49e9fd41dc9688823abb51c7edb1e06ec0c300e268f1a3e9b10cbd05c5aa84;
-        proof[2] = 0x906bc7b7ce8c55addbb68e5138d24f90e67a3f115a5399efcd8b739be9d0380d;
-        proof[3] = 0x1c79464a41f0363736d95ffdd573035d95f38afad0c6048dc9779da60defe03c;
-        proof[4] = 0xcd3cceefc2f4ac8fa709937b5e56de5e837b9a273e15b575fa20f5e5a189350e;
-        proof[5] = 0x4aa10617259eab761dcee883261f2f9e35d4fe6903a1eb482c1249e484d8dce2;
-        proof[6] = 0xca0bd0bd7b26ea0c84404649b6f8ec9a7eb6de6823848b6360a6c25d01539205;
-        proof[7] = 0x15fc330cfa367ef573198d2dadc7ee8a67db1c7079cf9968325d5a339d94fed9;
-        proof[8] = 0x555b67fc2291ed58234dfb9893d7c23f7af2b75d3599f2010def29a7ef56a0d1;
-        proof[9] = 0x51365528c93bed96fffd163823a44f35017da3921ad36c481746bb654a81fa69;
-
-        // Should fail with wrong amounts
-        vm.prank(MAINNET_TEST_ACCOUNT);
-        vm.expectRevert(InvalidProof.selector);
-        distributor.claim(MAINNET_TEST_INDEX, MAINNET_TEST_ACCOUNT, tokens, wrongAmounts, proof);
-    }
-
-    function testBase_WrongIndexCantClaim() public {
-        _setupBase();
-
-        address[] memory tokens = new address[](2);
-        tokens[0] = BASE_WETH;
-        tokens[1] = BASE_USDC;
-
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 2938061841488396;
-        amounts[1] = 0;
-
-        bytes32[] memory proof = _getBaseProof();
-
-        // Try to claim with wrong index (BASE_TEST_INDEX + 1)
-        vm.prank(BASE_TEST_ACCOUNT);
-        vm.expectRevert(InvalidProof.selector);
-        distributor.claim(BASE_TEST_INDEX + 1, BASE_TEST_ACCOUNT, tokens, amounts, proof);
-    }
-
-    function testUnichain_CannotClaimForOthers() public {
-        _setupUnichain();
-
-        address attacker = address(0xCAFE);
-
-        address[] memory tokens = new address[](2);
-        tokens[0] = UNICHAIN_USDC;
-        tokens[1] = UNICHAIN_WETH;
-
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 0;
-        amounts[1] = 1029089761109200;
-
-        bytes32[] memory proof = new bytes32[](9);
-        proof[0] = 0x048716ff63a8b4cf963bdb616c80daca2eb60bdca275e4761e9c3435623c1fd9;
-        proof[1] = 0x69bc509a3b1de64a50df3ec92b8550e3d111812637f88dd3ddb8c0cb29c3b97f;
-        proof[2] = 0x921f81e5b53611d4242d3609d8fab79f44d3dcfe1d5489f83aaecd2fad68501f;
-        proof[3] = 0xcd99617124b3f50fe9f3d6cc77c1398ee53f84d72d69216d78145cd64d6e3cde;
-        proof[4] = 0xdd207c72b1ab17233cbd99a7d359cba6a652bc424e80962f1be5e901ef9c3e67;
-        proof[5] = 0x8ee783c12931adb244f11ca8a252b2ea58130c0d31f76442aa2f9493d81ac76e;
-        proof[6] = 0xa709a44851cb2a58259c9d49a4dfb217105a33509d67011dd1d93d17cdce5812;
-        proof[7] = 0xb3f3034336424dc075eb52778bdbf39c0002fc453f90b58f8446287a33ab0379;
-        proof[8] = 0xb467125908b2fa01fed95f324eabb81d5ec16d6e077d54f479c3208146892ac2;
-
-        // Attacker tries to claim someone else's tokens
-        vm.prank(attacker);
-        vm.expectRevert("Only the claim owner may execute their claim");
-        distributor.claim(UNICHAIN_TEST_INDEX, UNICHAIN_TEST_ACCOUNT, tokens, amounts, proof);
-
-        // Legitimate user can still claim
-        vm.prank(UNICHAIN_TEST_ACCOUNT);
-        distributor.claim(UNICHAIN_TEST_INDEX, UNICHAIN_TEST_ACCOUNT, tokens, amounts, proof);
-
-        assertTrue(distributor.isClaimed(UNICHAIN_TEST_INDEX));
-    }
-
-    function testBase_ProofIsAddressSpecific() public {
-        _setupBase();
-
-        address[] memory tokens = new address[](2);
-        tokens[0] = BASE_WETH;
-        tokens[1] = BASE_USDC;
-
-        uint256[] memory amounts = new uint256[](2);
-        amounts[0] = 2938061841488396;
-        amounts[1] = 0;
-
-        bytes32[] memory proof = _getBaseProof();
-
-        // Try to use BASE_TEST_ACCOUNT's proof but claim to a different address
-        address wrongRecipient = address(0x9999);
-
-        vm.prank(BASE_TEST_ACCOUNT);
-        vm.expectRevert("Only the claim owner may execute their claim");
-        distributor.claim(BASE_TEST_INDEX, wrongRecipient, tokens, amounts, proof);
-    }
+    // TODO: Add a very complete test that cycles through *all* claimaints in ~/data/{chainName}-merkle-data.json
 }

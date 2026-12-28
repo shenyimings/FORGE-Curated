@@ -61,7 +61,7 @@ contract MetaProver is IMetalayerRecipient, MessageBridgeProver, Semver {
         bytes32[] memory provers,
         uint256 minGasLimit
     ) MessageBridgeProver(portal, provers, minGasLimit) {
-        if (router == address(0)) revert MessengerContractCannotBeZeroAddress();
+        if (router == address(0)) revert RouterCannotBeZeroAddress();
 
         ROUTER = IMetalayerRouterExt(router);
     }
@@ -82,10 +82,10 @@ contract MetaProver is IMetalayerRecipient, MessageBridgeProver, Semver {
         bytes[] calldata /* operationsData */
     ) external payable only(address(ROUTER)) {
         // Verify origin and sender are valid
-        if (origin == 0) revert MessageOriginChainDomainIDCannotBeZero();
+        if (origin == 0) revert ZeroDomainID();
 
         // Validate sender is not zero
-        if (sender == bytes32(0)) revert MessageSenderCannotBeZeroAddress();
+        if (sender == bytes32(0)) revert SenderCannotBeZeroAddress();
 
         _handleCrossChainMessage(sender, message);
     }

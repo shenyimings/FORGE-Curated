@@ -831,8 +831,6 @@ library DssExecLib {
     /// @param _amount The amount to set (ex. 10m amount == 10000000)
     function setIlkMaxLiquidationAmount(bytes32 _ilk, uint256 _amount) public {
         require(_amount < WAD); // "LibDssExec/incorrect-ilk-hole-precision"
-        (,,,, uint256 _dust) = DssVat(vat()).ilks(_ilk);
-        require(_amount * RAD >= _dust); // Ensure hole >= ilk.dust
         setValue(dog(), _ilk, "hole", _amount * RAD);
     }
 
@@ -879,12 +877,11 @@ library DssExecLib {
         setValue(clip(_ilk), "chip", wdiv(_pct_bps, BPS_ONE_HUNDRED_PCT));
     }
 
-    /// @dev Sets the amount for flat rate keeper incentive. Amount will be converted to the correct internal precision.
+    /// @dev Set max amount for flat rate keeper incentive. Amount will be converted to the correct internal precision.
     /// @param _ilk The ilk to update (ex. bytes32("ETH-A"))
     /// @param _amount The amount to set (ex. 1000 amount == 1000)
     function setKeeperIncentiveFlatRate(bytes32 _ilk, uint256 _amount) public {
         require(_amount < WAD); // "LibDssExec/incorrect-clip-tip-precision"
-        require(_amount * RAD <= type(uint192).max); // "LibDssExec/clip-tip-precision-overflow"
         setValue(clip(_ilk), "tip", _amount * RAD);
     }
 
@@ -1166,8 +1163,8 @@ library DssExecLib {
         uint256 _end,
         uint256 _duration
     ) public returns (address) {
-        address lerp = LerpFactoryLike(lerpFab())
-            .newIlkLerp(_name, _target, _ilk, _what, _startTime, _start, _end, _duration);
+        address lerp =
+            LerpFactoryLike(lerpFab()).newIlkLerp(_name, _target, _ilk, _what, _startTime, _start, _end, _duration);
         Authorizable(_target).rely(lerp);
         LerpLike(lerp).tick();
         return lerp;

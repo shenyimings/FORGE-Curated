@@ -32,9 +32,11 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
     /// @notice Struct to reduce stack depth when unpacking calldata
     /// @param sourceChainProver The address of the prover on the source chain (as bytes32)
     /// @param gasLimit The gas limit for execution on the destination chain
+    /// @param allowOutOfOrderExecution Whether to allow out-of-order execution (CCIP feature)
     struct UnpackedData {
         address sourceChainProver;
         uint256 gasLimit;
+        bool allowOutOfOrderExecution;
     }
 
     /**
@@ -50,7 +52,7 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
         bytes32[] memory provers,
         uint256 minGasLimit
     ) MessageBridgeProver(portal, provers, minGasLimit) {
-        if (router == address(0)) revert MessengerContractCannotBeZeroAddress();
+        if (router == address(0)) revert RouterCannotBeZeroAddress();
         ROUTER = router;
     }
 
@@ -76,16 +78,8 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
     function ccipReceive(
         Client.Any2EVMMessage calldata message
     ) external only(ROUTER) {
-        // Verify source chain selector is not zero
-        if (message.sourceChainSelector == 0) {
-            revert MessageOriginChainDomainIDCannotBeZero();
-        }
-
         // Decode sender from bytes to address, then convert to bytes32
         address sender = abi.decode(message.sender, (address));
-
-        // Verify sender address is not zero
-        if (sender == address(0)) revert MessageSenderCannotBeZeroAddress();
 
         // Handle the cross-chain message using base contract functionality
         _handleCrossChainMessage(sender.toBytes32(), message.data);
@@ -94,9 +88,6 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
     /**
      * @notice Dispatches a cross-chain message via CCIP
      * @dev Internal function called by the base contract's prove() function
-     * @dev CCIP has a maximum data payload size and a message execution gas limit.
-     *      At time of writing, these are 30KB and 3,000,000 gas respectively.
-     *      Please check CCIP's documentation for the most up-to-date values.
      * @param domainID The destination chain selector (CCIP uses this as destinationChainSelector)
      * @param encodedProofs The encoded proof data to send
      * @param data Additional data containing source chain prover and gas configuration
@@ -115,7 +106,8 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
         Client.EVM2AnyMessage memory ccipMessage = _formatCCIPMessage(
             unpacked.sourceChainProver,
             encodedProofs,
-            unpacked.gasLimit
+            unpacked.gasLimit,
+            unpacked.allowOutOfOrderExecution
         );
 
         // Send the message via CCIP Router
@@ -142,7 +134,8 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
         Client.EVM2AnyMessage memory ccipMessage = _formatCCIPMessage(
             unpacked.sourceChainProver,
             encodedProofs,
-            unpacked.gasLimit
+            unpacked.gasLimit,
+            unpacked.allowOutOfOrderExecution
         );
 
         // Query the fee from CCIP Router
@@ -152,49 +145,48 @@ contract CCIPProver is MessageBridgeProver, IAny2EVMMessageReceiver, Semver {
     /**
      * @notice Unpacks the encoded data into structured format
      * @dev Internal helper to avoid stack too deep errors
-     * @dev Enforces minimum gas limit to prevent underfunded transactions
      * @param data The encoded data containing source chain prover and gas configuration
-     * @return unpacked The unpacked data struct with validated gas limit
+     * @return unpacked The unpacked data struct
      */
     function _unpackData(
         bytes calldata data
-    ) internal view returns (UnpackedData memory unpacked) {
-        // Decode: (sourceChainProver, gasLimit)
+    ) internal pure returns (UnpackedData memory unpacked) {
+        // Decode: (sourceChainProver, gasLimit, allowOutOfOrderExecution)
         (
             unpacked.sourceChainProver,
-            unpacked.gasLimit
-        ) = abi.decode(data, (address, uint256));
-
-        // Enforce minimum gas limit to prevent underfunded transactions
-        if (unpacked.gasLimit < MIN_GAS_LIMIT) {
-            unpacked.gasLimit = MIN_GAS_LIMIT;
-        }
+            unpacked.gasLimit,
+            unpacked.allowOutOfOrderExecution
+        ) = abi.decode(data, (bytes32, uint256, bool));
     }
 
     /**
      * @notice Formats a CCIP message for sending
      * @dev Internal helper to construct the EVM2AnyMessage struct
-     * @dev Out-of-order execution is always enabled for optimal performance
      * @param sourceChainProver The prover address on the source chain
      * @param encodedProofs The proof data payload
      * @param gasLimit The gas limit for execution
+     * @param allowOutOfOrderExecution Whether to allow out-of-order execution
      * @return ccipMessage The formatted CCIP message
      */
     function _formatCCIPMessage(
-        address sourceChainProver,
+        bytes32 sourceChainProver,
         bytes calldata encodedProofs,
-        uint256 gasLimit
+        uint256 gasLimit,
+        bool allowOutOfOrderExecution
     ) internal pure returns (Client.EVM2AnyMessage memory ccipMessage) {
+        // Convert bytes32 prover address back to address and encode as bytes
+        address receiverAddress = sourceChainProver.toAddress();
+
         // Construct the CCIP message
         ccipMessage = Client.EVM2AnyMessage({
-            receiver: abi.encode(sourceChainProver),
+            receiver: abi.encode(receiverAddress),
             data: encodedProofs,
             tokenAmounts: new Client.EVMTokenAmount[](0), // No token transfers
             feeToken: address(0), // Pay fees in native token
             extraArgs: Client._argsToBytes(
                 Client.EVMExtraArgsV2({
                     gasLimit: gasLimit,
-                    allowOutOfOrderExecution: true // Always allow out-of-order execution
+                    allowOutOfOrderExecution: allowOutOfOrderExecution
                 })
             )
         });
