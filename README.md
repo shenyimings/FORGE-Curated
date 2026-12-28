@@ -238,7 +238,7 @@ class VulnerabilityFilePair(BaseModel):
 ## Important Notes
 
 
-* **Commit Checkout:** The submodules in this repository are not automatically checked out to the audited commit. To work with the specific version of the code that was audited, you must manually (or use the Git python module) `checkout` the `commit_id` provided in the project's metadata.
+* **Commit checkout** — For paths listed in [.gitmodules](.gitmodules), run `git submodule update --init -- "<path>"` from the repository root using the exact submodule path. This checks out the pinned revision. Some historical paths have no verified public mapping. For those, consult the report metadata and check the repository layout before placing any files.
 * For some projects, the commit ID referenced in the audit report is no longer part of the main repository tree. While these commits are still accessible on GitHub, they have been manually downloaded for this dataset and therefore do not contain `.git` metadata.
 * In rare cases where the exact commit ID from the audit was deleted or unavailable, we have selected the nearest available commit preceding it.
 
